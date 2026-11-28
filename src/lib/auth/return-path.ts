@@ -5,7 +5,7 @@ export function safeAuthReturnPath(value: string | null | undefined, fallback = 
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return fallback;
   try {
     const parsed = new URL(value, "https://buildrax.local");
-    if (parsed.origin !== "https://buildrax.local" || parsed.pathname === "/auth/callback") return fallback;
+    if (parsed.origin !== "https://buildrax.local" || /^\/(?:auth|sign-in)(?:\/|$)/.test(parsed.pathname)) return fallback;
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return fallback;

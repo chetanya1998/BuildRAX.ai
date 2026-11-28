@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const isProduction = process.env.NODE_ENV === "production";
+const analyticsHost = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN?.startsWith("phc_")
+  ? ` https://${process.env.NEXT_PUBLIC_POSTHOG_REGION === "eu" ? "eu" : "us"}.i.posthog.com`
+  : "";
+const captchaHost = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ? " https://challenges.cloudflare.com" : "";
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -18,8 +22,9 @@ const securityHeaders = [
       "img-src 'self' data: blob:",
       "font-src 'self' data:",
       "style-src 'self' 'unsafe-inline'",
-      `script-src 'self' 'unsafe-inline'${isProduction ? "" : " 'unsafe-eval'"}`,
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.openai.com",
+      `script-src 'self' 'unsafe-inline'${isProduction ? "" : " 'unsafe-eval'"}${captchaHost}`,
+      captchaHost ? `frame-src${captchaHost}` : "",
+      `connect-src 'self' https://*.supabase.co wss://*.supabase.co${analyticsHost}`,
       "object-src 'none'",
       isProduction ? "upgrade-insecure-requests" : "",
     ].filter(Boolean).join("; "),

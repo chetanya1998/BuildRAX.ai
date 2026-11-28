@@ -1,54 +1,58 @@
-import { ArrowRight } from "lucide-react";
-import { Brand } from "@/components/ui/brand";
+import { ArrowRight, FileText, GitBranch, Layers3, LockKeyhole, Monitor, ShieldCheck } from "lucide-react";
+import { LandingHeader } from "@/components/landing/landing-header";
+import homeStyles from "@/components/landing/home.module.css";
 import { ButtonLink } from "@/components/ui/button";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
 import styles from "./info-page.module.css";
 
-type PageContent = {
-  eyebrow: string;
-  title: string;
-  intro: string;
-  cards: Array<{ title: string; copy: string }>;
-};
+const workflow = [
+  { icon: Layers3, title: "Start with your requirements", copy: "Describe the users, the main request, and anything the system must guarantee. Add a stack or cloud provider if you’ve already chosen one." },
+  { icon: GitBranch, title: "Refine the architecture", copy: "Inspect the components and the flows between them. Open Architecture overview to review assumptions, then edit the canvas as decisions change." },
+  { icon: FileText, title: "Hand off a version", copy: "Use Handoff to copy a starter prompt or download the implementation brief. The brief records the architecture version and carries open questions into the coding session." },
+];
 
-const content: Record<"how-it-works" | "sandbox" | "security", PageContent> = {
-  "how-it-works": {
-    eyebrow: "How BuildRAX works",
-    title: "Move from an idea to a system your team can build.",
-    intro: "Describe the outcome, shape the model on a semantic canvas, then use version-bound reviews and documentation to keep the work aligned.",
-    cards: [
-      { title: "Describe", copy: "Start with a prompt, a trusted template, or a blank canvas." },
-      { title: "Model", copy: "Use typed components and connections to make intent visible." },
-      { title: "Decide", copy: "Review trade-offs and export a clear implementation handoff." },
-    ],
-  },
-  sandbox: {
-    eyebrow: "Architecture sandbox",
-    title: "Test the story your architecture tells.",
-    intro: "Explore happy paths, access boundaries and traffic spikes in the same visual model before implementation adds cost and complexity.",
-    cards: [
-      { title: "Happy path", copy: "Trace a valid request through identity, service and data controls." },
-      { title: "Access denied", copy: "See workspace authorization and RLS stop an invalid request." },
-      { title: "Traffic spike", copy: "Follow queues and idempotency through a resilient recovery path." },
-    ],
-  },
-  security: {
-    eyebrow: "Security by design",
-    title: "Make important architecture controls explicit early.",
-    intro: "BuildRAX treats permissions, tenancy, data classification and delivery paths as part of the model—not footnotes after the diagram is done.",
-    cards: [
-      { title: "Reviewable changes", copy: "AI suggestions arrive as a visible preview before they affect the diagram." },
-      { title: "Version context", copy: "Reviews and documentation always reference the diagram version they examined." },
-      { title: "Safer sharing", copy: "Read-only links are scoped, expiring and revocable when sharing is enabled." },
-    ],
-  },
-};
+const controls = [
+  { icon: Monitor, title: "Local drafts", copy: "Guest canvases are saved in this browser. Download a copy if you need access on another device, or sign in and save the canvas to a workspace." },
+  { icon: LockKeyhole, title: "Workspace access", copy: "Workspace membership governs access to saved projects. Use a read-only link when you want someone to see the architecture without editing it." },
+  { icon: ShieldCheck, title: "Reviewable changes", copy: "Review a proposed AI change before applying it. Review findings are tied to an architecture version, so you can check which design the findings describe." },
+];
 
-export function InfoPage({ page }: { page: keyof typeof content }) {
-  const item = content[page];
-  return <main className={styles.page}>
-    <header className={styles.header}><Brand /><div><ButtonLink href="/">Home</ButtonLink><ThemeToggle /></div></header>
-    <section className={styles.hero}><span>{item.eyebrow}</span><h1>{item.title}</h1><p>{item.intro}</p><ButtonLink href="/start">Start building <ArrowRight size={16} /></ButtonLink></section>
-    <section className={styles.grid}>{item.cards.map((card, index) => <article className={styles.card} key={card.title}><small>0{index + 1}</small><h2>{card.title}</h2><p>{card.copy}</p></article>)}</section>
-  </main>;
+export function InfoPage({ page }: { page: "how-it-works" | "security" }) {
+  const security = page === "security";
+  return <div className={homeStyles.home}>
+    <a href="#main" className="skip-link">Skip to content</a>
+    <LandingHeader />
+    <main id="main" className={styles.page}>
+      <section className={styles.hero}>
+        <div>
+          <h1>{security ? "Security in BuildRAX" : "From idea to editable architecture"}</h1>
+          <p>{security ? "See where guest drafts are stored, how access works for saved projects, and what to review before sharing." : "Follow a system from its first prompt through the canvas to a brief your coding agent can use."}</p>
+          <ButtonLink href={security ? "/sandbox" : "/#design"}>{security ? "Explore access scenarios" : "Design from a prompt"} <ArrowRight size={16} /></ButtonLink>
+        </div>
+        <aside className={styles.example} aria-label={security ? "Project access example" : "Example architecture workflow"}>
+          <h2>{security ? "Opening a private project" : "Example · Clinic booking system"}</h2>
+          <dl>
+            {security ? <>
+              <div><dt>Workspace member</dt><dd>Can open the project when their membership grants access.</dd></div>
+              <div><dt>Outside the workspace</dt><dd>Access is denied before private project data loads.</dd></div>
+              <div><dt>Read-only link</dt><dd>Viewers can inspect the shared architecture while the link is valid.</dd></div>
+            </> : <>
+              <div><dt>Prompt</dt><dd>Let patients book online and prevent two patients from reserving the same slot.</dd></div>
+              <div><dt>Canvas</dt><dd>Patient portal → Booking API → Bookings database</dd></div>
+              <div><dt>Handoff</dt><dd>Validate that two requests for the last available slot produce one booking.</dd></div>
+            </>}
+          </dl>
+        </aside>
+      </section>
+      <section className={styles.guide} aria-labelledby="guide-title">
+        <h2 id="guide-title">{security ? "Storage, access, and changes" : "What to do at each step"}</h2>
+        <div className={styles.grid}>
+          {(security ? controls : workflow).map(({ icon: Icon, title, copy }) => <article className={styles.card} key={title}><Icon size={22} aria-hidden="true" /><h3>{title}</h3><p>{copy}</p></article>)}
+        </div>
+      </section>
+      <section className={styles.next} aria-labelledby="next-title">
+        <div><h2 id="next-title">{security ? "Before you share" : "Choose your starting point"}</h2><p>{security ? "Check the architecture version and remove details you don’t want the recipient to see." : "Use a template if you already recognize the pattern, or explore how an example request moves through a system."}</p></div>
+        <ButtonLink href={security ? "/#design" : "/templates"} variant="secondary">{security ? "Open the composer" : "Browse templates"} <ArrowRight size={16} /></ButtonLink>
+      </section>
+    </main>
+  </div>;
 }

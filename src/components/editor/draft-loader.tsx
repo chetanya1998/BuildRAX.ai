@@ -9,7 +9,7 @@ import { persistPrivateDocumentImages, persistPrivatePresentationImages } from "
 import { architectureIRFromDiagram, canonicalSha256, createArchitectureSnapshot, presentationFromDiagram } from "@/lib/architecture-ir/snapshot";
 import styles from "./loader.module.css";
 
-export function DraftLoader({ draftId, migrate = false }: { draftId: string; migrate?: boolean }) {
+export function DraftLoader({ draftId, migrate = false, startPreview = false }: { draftId: string; migrate?: boolean; startPreview?: boolean }) {
   const [draft, setDraft] = useState<DraftRecord | null | undefined>(undefined);
   const [migrationMessage, setMigrationMessage] = useState("");
   const [loadError, setLoadError] = useState(false);
@@ -94,5 +94,5 @@ export function DraftLoader({ draftId, migrate = false }: { draftId: string; mig
   if (draft === undefined) return <div className={styles.state}><span className={styles.spinner} /><strong>Recovering your local architecture…</strong><p>The diagram remains in this browser until you choose to save it.</p></div>;
   if (migrate && migrationMessage) return <div className={styles.state}><span className={styles.spinner} /><strong>{migrationMessage}</strong><p>Your browser copy is retained until the workspace migration succeeds.</p>{migrationMessage.includes("safe") && <ButtonLink href={`/draft/${draftId}`}>Return to local draft</ButtonLink>}</div>;
   if (draft === null) return <div className={styles.state}><strong>This local draft is not available.</strong><p>It may belong to another browser or have been cleared.</p><ButtonLink href="/start">Create a new architecture</ButtonLink></div>;
-  return <ArchitectureEditor initialDiagram={draft.diagram} initialIR={draft.architecture?.ir} initialTraceability={draft.architecture?.traceability} initialIrVersion={draft.architecture?.irVersion} />;
+  return <ArchitectureEditor initialDiagram={draft.diagram} initialIR={draft.architecture?.ir} initialTraceability={draft.architecture?.traceability} initialIrVersion={draft.architecture?.irVersion} startPreview={startPreview} />;
 }

@@ -49,6 +49,7 @@ type ExecutionOptions = {
   timeoutMs?: number;
   signal?: AbortSignal;
   provider?: ArchitectureAIProvider;
+  admitLiveProvider?: () => Promise<void>;
 };
 
 const zeroUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUsd: 0 };
@@ -136,6 +137,10 @@ export async function runArchitectureSynthesis(input: unknown, options: Executio
     inputSchema: generationRequestSchema,
     outputSchema: generationResultSchema as z.ZodType<GenerationResult>,
     runner: async (request, context) => {
+      if (process.env.NODE_ENV === "production" && process.env.OPENAI_API_KEY && !options.provider && !options.admitLiveProvider) {
+        throw new AIGatewayConfigurationError("Live AI requires an admitted generation job.");
+      }
+      await options.admitLiveProvider?.();
       const traceability = buildInputTraceability(request);
       const contextPack = compileContextPack({ task: "architecture-synthesis", blocks: contextBlocksFromTraceability(traceability) });
       const output = await generateArchitecture(request, { provider: options.provider, requestId: context.requestId, contextPack, signal: context.signal });

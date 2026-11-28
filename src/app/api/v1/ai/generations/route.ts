@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { generationRequestSchema } from "@/lib/domain/schema";
-import { classifyAIError, AISemanticValidationError } from "@/lib/ai/errors";
+import { classifyAIError, AIContentBlockedError, AISemanticValidationError } from "@/lib/ai/errors";
 import { runArchitectureSynthesis } from "@/lib/ai/gateway";
 import { apiError, HttpError, inputValidationError, readJson } from "@/lib/server/http";
 import { recordGenerationRun } from "@/lib/server/ai-runs";
@@ -15,6 +15,7 @@ export async function POST(request: Request) {
   const requestId = crypto.randomUUID();
   let run: { provider: string; model: string; promptVersion: string; attempts: number } | undefined;
   try {
+    if (process.env.NODE_ENV === "production") throw new HttpError(410, "Use /api/v1/generation-jobs to generate an architecture.");
     const provider = process.env.OPENAI_API_KEY ? "openai" : "deterministic";
     await assertSharedRateLimit(request, "generation", {
       limit: 5,
@@ -61,10 +62,12 @@ export async function POST(request: Request) {
       },
     }, { headers: { "cache-control": "no-store", "x-request-id": requestId } });
   } catch (error) {
+    if (error instanceof HttpError && error.status === 410) return apiError(error);
     void recordGenerationRun({ requestId, provider: run?.provider ?? (process.env.OPENAI_API_KEY ? "openai" : "mock"), model: run?.model ?? (process.env.OPENAI_MODEL || (process.env.OPENAI_API_KEY ? "gpt-5.4-mini-2026-03-17" : "deterministic-ir-v1")), status: "failed", durationMs: Date.now() - startedAt, promptVersion: run?.promptVersion ?? "architecture-v1", attempts: run?.attempts ?? 1, errorClass: classifyAIError(error) });
     if (error instanceof AISemanticValidationError) {
       return NextResponse.json({ error: "The generated architecture could not be validated. Please refine the request and try again.", stage: "architecture-validation", requestId }, { status: 422, headers: { "x-request-id": requestId } });
     }
+    if (error instanceof AIContentBlockedError) return apiError(new HttpError(422, error.message));
     if (error && typeof error === "object" && "issues" in error) {
       return NextResponse.json({ error: "The validated input could not be compiled into Architecture IR.", stage: "architecture-compilation", requestId }, { status: 422, headers: { "x-request-id": requestId } });
     }

@@ -3,7 +3,7 @@
 import { AlertTriangle, Archive, ArrowRight, Check, LogIn, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Brand } from "@/components/ui/brand";
-import { ButtonLink } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { listDrafts, type DraftRecord } from "@/lib/storage/drafts";
 import styles from "./dashboard.module.css";
@@ -30,7 +30,7 @@ export function DashboardClient({ authenticated, projects, notifications: initia
   }
 
   return <div className={styles.page}>
-    <header className={styles.header}><Brand /><div className={styles.actions}><ThemeToggle />{!authenticated && <ButtonLink href="/sign-in?next=%2Fdashboard" variant="secondary"><LogIn size={15} /> Sign in</ButtonLink>}<ButtonLink href="/start"><Plus size={15} /> New diagram</ButtonLink></div></header>
+    <header className={styles.header}><Brand /><div className={styles.actions}><ThemeToggle />{authenticated ? <form action="/auth/sign-out" method="post"><Button variant="secondary" type="submit">Sign out</Button></form> : <ButtonLink href="/sign-in?next=%2Fdashboard" variant="secondary"><LogIn size={15} /> Sign in</ButtonLink>}<ButtonLink href="/start"><Plus size={15} /> New diagram</ButtonLink></div></header>
     <main className={styles.main}>
       <div className={styles.headline}><div><span>Returning workspace</span><h1>Your architectures</h1></div><ButtonLink href="/templates" variant="secondary">Browse templates</ButtonLink></div>
       <div className={styles.notice}>{notice}</div>

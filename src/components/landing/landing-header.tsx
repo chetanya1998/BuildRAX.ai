@@ -1,6 +1,8 @@
 "use client";
 
-import { ArrowBendRightDown, ArrowRight, List, X } from "@phosphor-icons/react";
+import { ArrowRight, List, X } from "@phosphor-icons/react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Brand } from "@/components/ui/brand";
 import { ButtonLink } from "@/components/ui/button";
@@ -9,30 +11,42 @@ import { useHydrated } from "@/lib/ui/use-hydrated";
 import styles from "./landing.module.css";
 
 const navigation = [
+  ["Home", "/"],
   ["How it works", "/how-it-works"],
-  ["Sandbox", "/sandbox"],
   ["Templates", "/templates"],
-  ["Security", "/security"],
+  ["Case studies", "/case-studies"],
+  ["Pricing", "/#pricing"],
 ] as const;
 
-export function LandingHeader() {
+export function LandingHeader({ startHref = "/#design" }: { startHref?: "#design" | "/#design" }) {
   const [open, setOpen] = useState(false);
   const hydrated = useHydrated();
+  const pathname = usePathname();
+  const closeMenu = () => setOpen(false);
+  const activePage = ([, href]: (typeof navigation)[number]) =>
+    pathname === href || (href !== "/" && pathname.startsWith(`${href}/`)) ? "page" : undefined;
+  const linkHref = (href: (typeof navigation)[number][1]) =>
+    href === "/#pricing" && pathname === "/" ? "#pricing" : href;
 
-  return <header className={styles.headerShell}>
+  return <header className={`${styles.headerShell} ${styles.homeHeader}`}>
     <div className={styles.nav}>
       <div className={styles.brandGroup}><Brand /></div>
-      <nav className={styles.navLinks} aria-label="Primary">{navigation.map(([label, href]) => <a href={href} key={href}>{label}</a>)}</nav>
+      <nav className={styles.navLinks} aria-label="Primary">{navigation.map((item) => <Link href={linkHref(item[1])} key={item[1]} aria-current={activePage(item)}>{item[0]}</Link>)}</nav>
       <div className={styles.navActions}>
-        <ButtonLink href="/sign-in" variant="secondary">Sign in</ButtonLink>
+        {pathname !== "/sign-in" && <ButtonLink href="/sign-in" variant="secondary">Sign in</ButtonLink>}
         <ThemeToggle />
         <div className={styles.navCtaWrap}>
-          <span className={styles.navNote}>first diagram is free <ArrowBendRightDown size={24} weight="light" /></span>
-          <ButtonLink href="/start">Start building <ArrowRight size={15} weight="bold" /></ButtonLink>
+          <ButtonLink href={startHref}>Start building <ArrowRight size={15} weight="bold" /></ButtonLink>
         </div>
       </div>
       <div className={styles.mobileActions}><ThemeToggle /><button className={styles.menuButton} disabled={!hydrated} onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-controls="mobile-navigation" aria-label={open ? "Close navigation" : "Open navigation"}>{open ? <X size={20} /> : <List size={22} />}</button></div>
     </div>
-    {open && <div id="mobile-navigation" className={styles.mobileMenu}><nav aria-label="Mobile navigation">{navigation.map(([label, href]) => <a href={href} key={href} onClick={() => setOpen(false)}>{label}<ArrowRight size={15} /></a>)}</nav><div><ButtonLink href="/sign-in" variant="secondary">Sign in</ButtonLink><ButtonLink href="/start">Start building <ArrowRight size={15} /></ButtonLink></div></div>}
+    {open && <div id="mobile-navigation" className={styles.mobileMenu}>
+      <nav aria-label="Mobile navigation">{navigation.map((item) => <Link href={linkHref(item[1])} key={item[1]} aria-current={activePage(item)} onNavigate={closeMenu}>{item[0]}<ArrowRight size={15} aria-hidden="true" /></Link>)}</nav>
+      <div>
+        {pathname !== "/sign-in" && <ButtonLink href="/sign-in" variant="secondary" onNavigate={closeMenu}>Sign in</ButtonLink>}
+        <Link className={styles.mobileStart} href={startHref} onNavigate={closeMenu}>Start building <ArrowRight size={15} /></Link>
+      </div>
+    </div>}
   </header>;
 }

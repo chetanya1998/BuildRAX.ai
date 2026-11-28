@@ -3,10 +3,11 @@ import "server-only";
 import { z } from "zod";
 import { buildArchitectureIR, compileArchitectureIR } from "@/lib/architecture-ir/compiler";
 import { architecturePresentationSchema, createArchitectureSnapshot, presentationFromDiagram } from "@/lib/architecture-ir/snapshot";
-import { architectureIRSchema } from "@/lib/architecture-ir/schema";
+import { ARCHITECTURE_COMPILER_VERSION, SEMANTIC_CATALOG_VERSION, architectureIRSchema } from "@/lib/architecture-ir/schema";
 import { validateArchitectureIR } from "@/lib/architecture-ir/validator";
 import { AIGatewayConfigurationError, AI_GATEWAY_VERSION, gatewayMetadataSchema, runArchitectureSynthesis } from "@/lib/ai/gateway";
-import { classifyAIError } from "@/lib/ai/errors";
+import { AIContentBlockedError, classifyAIError } from "@/lib/ai/errors";
+import { ARCHITECTURE_PROMPT_VERSION, validateGeneratedIR } from "@/lib/ai/generation";
 import { diagramSchema, generationRequestSchema } from "@/lib/domain/schema";
 import { compileContextPack, contextBlocksFromTraceability, contextPackSchema } from "@/lib/intelligence/context";
 import { buildInputTraceability } from "@/lib/intelligence/input";
@@ -14,11 +15,13 @@ import { evaluateArchitectureRules, matchArchitecturePatterns, ruleProposalSchem
 import { EVIDENCE_IR_VERSION, REQUIREMENT_IR_VERSION, TRACEABILITY_BUNDLE_VERSION, evidenceIRSchema, requirementIRSchema, traceabilityBundleSchema } from "@/lib/intelligence/schema";
 import { createGenerationReceipt, generationReceiptSchema } from "@/lib/server/generation-receipt";
 import { HttpError } from "@/lib/server/http";
-import { checkpointGenerationJob, completeGenerationJob, failGenerationJob, leaseGenerationJob, readGenerationJob, readGenerationStages } from "./store";
+import { assertSharedRateScopes } from "@/lib/server/rate-limit";
+import { checkpointGenerationJob, completeGenerationJob, failGenerationJob, leaseGenerationJob, readCachedSynthesis, readGenerationJob, readGenerationStages } from "./store";
 import { generationModeSchema, generationResultSchema, generationValidationSchema } from "./schema";
+import { liveGenerationEnabled } from "./policy";
 
 const progressByStage = { evidence: 12, requirements: 24, context: 38, rules: 50, synthesis: 68, validation: 82, layout: 94 } as const;
-const synthesisStageSchema = z.object({ ir: architectureIRSchema, meta: gatewayMetadataSchema }).strict();
+const synthesisStageSchema = z.object({ ir: architectureIRSchema, meta: gatewayMetadataSchema, cacheVersion: z.string().optional(), cacheHit: z.boolean().optional() }).strict();
 const patternMatchSchema = z.object({
   patternId: z.string().max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   score: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
@@ -59,10 +62,8 @@ export async function processGenerationJob(options: { jobId: string; subjectKey:
   const existing = await readGenerationJob(options.jobId, options.subjectKey);
   if (["completed", "cancelled"].includes(existing.status)) return existing;
   const requestedMode = generationModeSchema.parse(existing.mode);
-  const providerEnabled = Boolean(process.env.OPENAI_API_KEY);
-  const requestPayload = existing.request_payload as { request?: unknown; mode?: unknown };
-  const request = generationRequestSchema.parse(requestPayload.request);
-  const useProvider = requestedMode === "provider" || (requestedMode === "auto" && providerEnabled && !request.templateId);
+  const providerEnabled = liveGenerationEnabled();
+  const useProvider = requestedMode === "provider" && !!existing.user_id && providerEnabled;
   const provider = useProvider ? "openai" : "deterministic";
   const workerId = crypto.randomUUID();
   const lease = await leaseGenerationJob({ jobId: options.jobId, subjectKey: options.subjectKey, workerId, provider });
@@ -70,7 +71,10 @@ export async function processGenerationJob(options: { jobId: string; subjectKey:
   const activeLease = lease;
 
   try {
-    if (requestedMode === "provider" && !providerEnabled) throw new AIGatewayConfigurationError("Provider generation was requested but OPENAI_API_KEY is unavailable.");
+    if (requestedMode === "provider" && !providerEnabled) throw new AIGatewayConfigurationError("AI generation is disabled or OPENAI_API_KEY is unavailable.");
+    if (requestedMode === "provider" && !existing.user_id) throw new HttpError(403, "A signed-in account is required for AI generation.");
+    const payload = activeLease.request_payload as { request?: unknown; mode?: unknown };
+    const request = generationRequestSchema.parse(payload.request);
     const stages = await readGenerationStages(options.jobId);
 
     async function stage<T>(name: keyof typeof progressByStage, create: () => Promise<T> | T): Promise<T> {
@@ -106,8 +110,28 @@ export async function processGenerationJob(options: { jobId: string; subjectKey:
           meta: { gatewayVersion: AI_GATEWAY_VERSION, requestId: options.jobId, task: "architecture-synthesis", provider: "deterministic", model: "buildrax-compiler-v1", durationMs: 0, attempts: 1, successfulCalls: 0, repairCalls: 0, usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUsd: 0 } },
         };
       }
-      const gateway = await runArchitectureSynthesis(request, { requestId: options.jobId, timeoutMs: 25_000 });
-      return { ir: gateway.data.ir, meta: gateway.meta };
+      const model = process.env.OPENAI_MODEL || "gpt-5.4-mini-2026-03-17";
+      const cacheVersion = ["moderated-v1", AI_GATEWAY_VERSION, ARCHITECTURE_PROMPT_VERSION, ARCHITECTURE_COMPILER_VERSION, SEMANTIC_CATALOG_VERSION, model].join(":");
+      const cached = await readCachedSynthesis(options.jobId, options.subjectKey, cacheVersion);
+      if (cached) {
+        try {
+          return {
+            ir: validateGeneratedIR(cached).ir, cacheVersion, cacheHit: true,
+            meta: { gatewayVersion: AI_GATEWAY_VERSION, requestId: options.jobId, task: "architecture-synthesis", provider: "openai", model, durationMs: 0, attempts: 0, successfulCalls: 0, repairCalls: 0, usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUsd: 0 } },
+          };
+        } catch { /* An invalid cache entry is treated as a miss. */ }
+      }
+      const dailyLimit = Number(process.env.AI_MAX_DAILY_PROVIDER_CALLS ?? 200);
+      if (!Number.isInteger(dailyLimit) || dailyLimit < 2 || dailyLimit > 100_000) throw new AIGatewayConfigurationError("Provider budget is misconfigured.");
+      // Reserve both synthesis and its one possible repair before the first provider call.
+      const result = await runArchitectureSynthesis(request, {
+        requestId: options.jobId,
+        timeoutMs: 25_000,
+        admitLiveProvider: async () => {
+          await assertSharedRateScopes(["provider:openai:daily"], { limit: dailyLimit, costUnits: 2, costLimit: dailyLimit, windowSeconds: 86400 });
+        },
+      });
+      return { ir: result.data.ir, meta: result.meta, cacheVersion, cacheHit: false };
     });
     const parsedSynthesis = synthesisStageSchema.parse(synthesis);
     const ir = parsedSynthesis.ir;
@@ -135,7 +159,8 @@ export async function processGenerationJob(options: { jobId: string; subjectKey:
     await completeGenerationJob({ workerId, jobId: options.jobId, runVersion: activeLease.run_version, result });
     return readGenerationJob(options.jobId, options.subjectKey);
   } catch (error) {
-    await failGenerationJob({ workerId, jobId: options.jobId, runVersion: activeLease.run_version, errorClass: classifyAIError(error), message: error instanceof Error ? error.message : "Unknown generation failure" });
+    const message = error instanceof HttpError || error instanceof AIContentBlockedError ? error.message : "Generation could not be completed. Try again or start from a template.";
+    await failGenerationJob({ workerId, jobId: options.jobId, runVersion: activeLease.run_version, errorClass: classifyAIError(error), message });
     throw error;
   }
 }

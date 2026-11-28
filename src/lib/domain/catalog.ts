@@ -51,6 +51,70 @@ export const nodeCatalog: CatalogItem[] = [
   { semanticType: "secrets-manager", name: "Secrets Manager", category: "security", shortCode: "SM", description: "Protected secrets and key storage.", defaultProtocols: ["HTTPS"] },
   { semanticType: "repository", name: "Source Repository", category: "devops", shortCode: "RE", description: "Version-controlled source and configuration.", defaultProtocols: ["Git"] },
   { semanticType: "observability", name: "Observability", category: "devops", shortCode: "OB", description: "Logs, metrics, traces and alerting.", defaultProtocols: ["OTLP", "HTTPS"] },
+
+  // Client
+  { semanticType: "desktop-app", name: "Desktop App", category: "client", shortCode: "DA", description: "Installed client application for desktop users.", defaultProtocols: ["HTTPS", "WebSocket"] },
+  { semanticType: "cli-client", name: "CLI Client", category: "client", shortCode: "CLI", description: "Command-line client for scripts and operators.", defaultProtocols: ["HTTPS", "SSH"] },
+  { semanticType: "iot-device", name: "IoT Device", category: "client", shortCode: "IOT", description: "Device that sends telemetry or receives control commands.", defaultProtocols: ["MQTT", "CoAP"] },
+  { semanticType: "webhook-sender", name: "Webhook Sender", category: "client", shortCode: "WHS", description: "External system that delivers changes via HTTP callbacks.", defaultProtocols: ["HTTPS"] },
+  { semanticType: "kiosk", name: "Kiosk", category: "client", shortCode: "KS", description: "Dedicated terminal for shared or public interactions.", defaultProtocols: ["HTTPS"] },
+  { semanticType: "browser-extension", name: "Browser Extension", category: "client", shortCode: "BX", description: "Browser add-on that reads or extends page interactions.", defaultProtocols: ["HTTPS", "WebExtensions"] },
+
+  // Networking
+  { semanticType: "reverse-proxy", name: "Reverse Proxy", category: "networking", shortCode: "RP", description: "Forwards inbound requests to upstream services.", defaultProtocols: ["HTTPS", "TCP"] },
+  { semanticType: "ingress-controller", name: "Ingress Controller", category: "networking", shortCode: "ING", description: "Applies host and path routing at a cluster boundary.", defaultProtocols: ["HTTPS", "HTTP"] },
+  { semanticType: "service-mesh", name: "Service Mesh", category: "networking", shortCode: "MESH", description: "Manages identity, routing and retries between services.", defaultProtocols: ["mTLS", "gRPC"] },
+  { semanticType: "private-network", name: "Private Network", category: "networking", shortCode: "VPC", description: "Isolates endpoints in a private address space.", defaultProtocols: ["IP"] },
+  { semanticType: "nat-gateway", name: "NAT Gateway", category: "networking", shortCode: "NAT", description: "Provides outbound internet access for private endpoints.", defaultProtocols: ["IP", "TCP"] },
+  { semanticType: "websocket-gateway", name: "WebSocket Gateway", category: "networking", shortCode: "WSG", description: "Accepts persistent connections and routes realtime messages.", defaultProtocols: ["WebSocket"] },
+
+  // Compute
+  { semanticType: "background-worker", name: "Background Worker", category: "compute", shortCode: "BW", description: "Processes tasks asynchronously outside the request path.", defaultProtocols: ["AMQP", "Events"] },
+  { semanticType: "workflow-engine", name: "Workflow Engine", category: "compute", shortCode: "WF", description: "Coordinates durable steps, retries and compensation.", defaultProtocols: ["HTTPS", "gRPC"] },
+  { semanticType: "batch-scheduler", name: "Batch Scheduler", category: "compute", shortCode: "SCHED", description: "Starts batch tasks on a schedule or trigger.", defaultProtocols: ["Cron", "Events"] },
+  { semanticType: "virtual-machine", name: "Virtual Machine", category: "compute", shortCode: "VM", description: "Runs workloads on a dedicated virtual operating system.", defaultProtocols: ["SSH", "TCP"] },
+  { semanticType: "edge-function", name: "Edge Function", category: "compute", shortCode: "EDGE", description: "Runs request logic close to users at the network edge.", defaultProtocols: ["HTTPS"] },
+  { semanticType: "container-service", name: "Container Service", category: "compute", shortCode: "CTR", description: "Deploys and scales a containerized service.", defaultProtocols: ["HTTPS", "gRPC"] },
+
+  // Data
+  { semanticType: "key-value-store", name: "Key-Value Store", category: "data", shortCode: "KV", description: "Stores values by key for low-latency reads and writes.", defaultProtocols: ["HTTPS", "RESP"] },
+  { semanticType: "time-series-database", name: "Time-Series Database", category: "data", shortCode: "TS", description: "Stores and queries timestamped measurements.", defaultProtocols: ["SQL", "HTTPS"] },
+  { semanticType: "graph-database", name: "Graph Database", category: "data", shortCode: "GDB", description: "Stores entities and traversable relationships.", defaultProtocols: ["Cypher", "Gremlin"] },
+  { semanticType: "search-index", name: "Search Index", category: "data", shortCode: "IDX", description: "Indexes content for full-text search and filtering.", defaultProtocols: ["HTTPS"] },
+  { semanticType: "data-warehouse", name: "Data Warehouse", category: "data", shortCode: "DWH", description: "Stores structured datasets for analytical queries.", defaultProtocols: ["SQL"] },
+  { semanticType: "database-replica", name: "Database Replica", category: "data", shortCode: "DBR", description: "Replicates source data for read scaling or failover.", defaultProtocols: ["SQL", "Replication"] },
+
+  // Messaging
+  { semanticType: "dead-letter-queue", name: "Dead-Letter Queue", category: "messaging", shortCode: "DLQ", description: "Holds failed messages for inspection and replay.", defaultProtocols: ["AMQP", "Events"] },
+  { semanticType: "retry-queue", name: "Retry Queue", category: "messaging", shortCode: "RQ", description: "Buffers failed work until its next scheduled attempt.", defaultProtocols: ["AMQP", "Events"] },
+  { semanticType: "webhook-dispatcher", name: "Webhook Dispatcher", category: "messaging", shortCode: "WHD", description: "Delivers callbacks with signing and retry policies.", defaultProtocols: ["HTTPS"] },
+  { semanticType: "cdc-capture", name: "Change Data Capture", category: "messaging", shortCode: "CDC", description: "Publishes changes from a database log as events.", defaultProtocols: ["Kafka", "Replication"] },
+  { semanticType: "event-router", name: "Event Router", category: "messaging", shortCode: "EVR", description: "Filters, transforms and sends events to matching targets.", defaultProtocols: ["Events", "HTTPS"] },
+  { semanticType: "schema-registry", name: "Schema Registry", category: "messaging", shortCode: "SR", description: "Versions and validates event schemas for producers and consumers.", defaultProtocols: ["HTTPS", "Avro"] },
+
+  // Ai
+  { semanticType: "inference-server", name: "Inference Server", category: "ai", shortCode: "INF", description: "Hosts models and serves inference on owned infrastructure.", defaultProtocols: ["HTTPS", "gRPC"] },
+  { semanticType: "prompt-gateway", name: "Prompt Gateway", category: "ai", shortCode: "PG", description: "Routes model requests and applies budgets and request policies.", defaultProtocols: ["HTTPS"] },
+  { semanticType: "model-registry", name: "Model Registry", category: "ai", shortCode: "MR", description: "Tracks model artifacts, versions and deployment approvals.", defaultProtocols: ["HTTPS"] },
+  { semanticType: "feature-store", name: "Feature Store", category: "ai", shortCode: "FS", description: "Serves versioned features for training and online prediction.", defaultProtocols: ["HTTPS", "gRPC"] },
+  { semanticType: "reranker", name: "Reranker", category: "ai", shortCode: "RANK", description: "Reorders retrieved items by relevance to a query.", defaultProtocols: ["HTTPS", "gRPC"] },
+  { semanticType: "content-safety-filter", name: "Content Safety Filter", category: "ai", shortCode: "CSF", description: "Classifies or filters inputs and outputs against content policies.", defaultProtocols: ["HTTPS"] },
+
+  // Security
+  { semanticType: "web-application-firewall", name: "Web Application Firewall", category: "security", shortCode: "WAF", description: "Inspects HTTP traffic and blocks disallowed requests.", defaultProtocols: ["HTTPS"] },
+  { semanticType: "policy-engine", name: "Policy Engine", category: "security", shortCode: "PE", description: "Evaluates authorization rules for applications and services.", defaultProtocols: ["HTTPS", "gRPC"] },
+  { semanticType: "key-management-service", name: "Key Management Service", category: "security", shortCode: "KMS", description: "Creates, rotates and authorizes use of encryption keys.", defaultProtocols: ["HTTPS"] },
+  { semanticType: "certificate-authority", name: "Certificate Authority", category: "security", shortCode: "CAU", description: "Issues and revokes trusted certificates.", defaultProtocols: ["ACME", "X.509"] },
+  { semanticType: "audit-log", name: "Audit Log", category: "security", shortCode: "AUD", description: "Records security-relevant actions for traceability and review.", defaultProtocols: ["Syslog", "HTTPS"] },
+  { semanticType: "data-loss-prevention", name: "Data Loss Prevention", category: "security", shortCode: "DLP", description: "Detects sensitive information and applies handling policies.", defaultProtocols: ["HTTPS"] },
+
+  // Devops
+  { semanticType: "ci-cd-pipeline", name: "CI/CD Pipeline", category: "devops", shortCode: "CI", description: "Builds, tests and deploys changes through configured stages.", defaultProtocols: ["Git", "HTTPS"] },
+  { semanticType: "artifact-registry", name: "Artifact Registry", category: "devops", shortCode: "AR", description: "Stores versioned build outputs and container images.", defaultProtocols: ["HTTPS", "OCI"] },
+  { semanticType: "metrics-collector", name: "Metrics Collector", category: "devops", shortCode: "MET", description: "Collects and forwards numeric telemetry.", defaultProtocols: ["OTLP", "Prometheus"] },
+  { semanticType: "log-aggregator", name: "Log Aggregator", category: "devops", shortCode: "LOG", description: "Collects, transforms and routes service logs.", defaultProtocols: ["Syslog", "OTLP"] },
+  { semanticType: "trace-collector", name: "Trace Collector", category: "devops", shortCode: "TRC", description: "Receives spans and forwards distributed traces.", defaultProtocols: ["OTLP", "gRPC"] },
+  { semanticType: "feature-flag-service", name: "Feature Flag Service", category: "devops", shortCode: "FF", description: "Evaluates rollout rules and serves feature toggles.", defaultProtocols: ["HTTPS", "SSE"] },
 ];
 
 export const catalogByType = new Map(nodeCatalog.map((item) => [item.semanticType, item]));

@@ -1,69 +1,151 @@
-import { ArrowBendLeftUp, ArrowRight, Check, ShieldCheck, Scribble } from "@phosphor-icons/react/ssr";
-import { ButtonLink } from "@/components/ui/button";
+import { ArrowDown, ArrowDownRight, ArrowRight, BracketsCurly, Browser, Code, Database, GitBranch, Graph, ListChecks, LockKey, Monitor, ShieldCheck, Stack } from "@phosphor-icons/react/ssr";
+import Link from "next/link";
+import { StartExperience } from "@/components/start/start-experience";
+import { FeaturedCaseStudies } from "@/components/case-studies/study-cards";
+import { TemplateLaunchButton } from "@/components/templates/template-launch-button";
 import { Brand } from "@/components/ui/brand";
-import { templates } from "@/lib/domain/templates";
-import { ArchitectureSandbox } from "./architecture-sandbox";
-import { HeroTextMotion } from "./hero-text-motion";
+import { ButtonLink } from "@/components/ui/button";
+import { AnalyticsPreference } from "@/components/analytics/product-analytics";
+import { plans } from "@/lib/billing/plans";
+import { getTemplate, templates } from "@/lib/domain/templates";
+import { mcpAgents } from "@/lib/mcp/architecture-server";
 import { LandingHeader } from "./landing-header";
-import styles from "./landing.module.css";
+import styles from "./home.module.css";
 
-const nodes = [
-  ["Client", "Product UI", "Browser + mobile"],
-  ["Compute", "Application API", "Typed services"],
-  ["AI / ML", "Architecture agent", "Schema validated"],
-  ["Data", "Primary database", "Tenant isolated"],
-  ["Messaging", "Async work", "Retry aware"],
+const steps = [
+  { icon: Graph, title: "Describe the system", text: "Start with a prompt or a template. Get a diagram with components, connections, and assumptions you can inspect." },
+  { icon: GitBranch, title: "Refine the design", text: "Trace a request, review an assumption, or preview an AI change before applying it." },
+  { icon: Code, title: "Hand it off", text: "Connect a coding agent through MCP, copy a starter prompt, or download a versioned brief." },
 ];
 
-export function LandingPage() {
-  return <div className={styles.page}>
+const templateIcons = [Stack, BracketsCurly, Database, GitBranch];
+const connectorExample = getTemplate("event-driven");
+const securityFeatures = [
+  { icon: Monitor, title: "Local by default", text: "Guest drafts stay in this browser. Sign in when you want to save a project to your workspace." },
+  { icon: LockKey, title: "Access you control", text: "Private projects use workspace permissions. Share a read-only link when someone needs to review a design." },
+  { icon: ShieldCheck, title: "Review before applying", text: "Review suggested changes on the canvas and choose what to apply. MCP gives your agent access to the version you export." },
+];
+
+function ArchitecturePreview() {
+  return <figure className={styles.preview} aria-label="Example BuildRAX architecture canvas">
+    <figcaption className={styles.previewHeader}>
+      <span><Graph size={18} aria-hidden="true" /> Booking platform</span>
+      <span>Example architecture</span>
+    </figcaption>
+    <div className={styles.diagram} aria-label="The patient portal calls the Booking API, which writes to Postgres and queues reminders.">
+      <div className={styles.demoNode}><Browser size={22} aria-hidden="true" /><strong>Patient portal</strong><small>Web client</small></div>
+      <div className={styles.connector}><span>HTTPS</span></div>
+      <div className={`${styles.demoNode} ${styles.apiNode}`}><BracketsCurly size={22} aria-hidden="true" /><strong>Booking API</strong><small>Service</small></div>
+      <div className={styles.connector}><span>SQL</span></div>
+      <div className={styles.demoNode}><Database size={22} aria-hidden="true" /><strong>Postgres</strong><small>Bookings</small></div>
+      <div className={styles.branch}><span>Queue</span></div>
+      <div className={`${styles.demoNode} ${styles.workerNode}`}><Stack size={22} aria-hidden="true" /><strong>Reminders</strong><small>Worker</small></div>
+    </div>
+    <div className={styles.previewFooter}>
+      <ListChecks size={22} aria-hidden="true" />
+      <div><strong>Implementation brief</strong><small>Flows, decisions, and open questions</small></div>
+      <Code className={styles.previewCode} size={20} aria-hidden="true" />
+    </div>
+  </figure>;
+}
+
+export function LandingPage({ authenticated, template }: { authenticated: boolean; template?: string }) {
+  return <div className={styles.home}>
     <a href="#main" className="skip-link">Skip to content</a>
-    <LandingHeader />
+    <LandingHeader startHref="#design" />
     <main id="main">
-      <section className={styles.hero}>
-        <HeroTextMotion><div className={styles.heroCopyColumn}>
-          <div className={styles.eyebrow} data-hero-text><span className={styles.eyebrowDot} />Architecture work, finally connected</div>
-          <span className={`${styles.handNote} ${styles.heroNote} animate__animated animate__fadeIn`}><ArrowBendLeftUp size={34} weight="light" /> bring the messy idea</span>
-          <h1 data-hero-text>Design software architecture with clarity.</h1>
-          <p className={styles.heroCopy} data-hero-text>Describe your system, build it manually, review it with AI and generate implementation-ready documentation—all from one semantic canvas.</p>
-          <div className={styles.heroActions} data-hero-text><ButtonLink href="/start">Let&apos;s get started building <ArrowRight size={16} /></ButtonLink><ButtonLink href="/templates" variant="secondary">Explore templates</ButtonLink></div>
-        </div></HeroTextMotion>
-        <div className={styles.canvasCard} aria-label="Example BuildRAX architecture canvas">
-          <div className={styles.canvasTop}><div className={styles.canvasDots}><span /><span /><span /></div><span>Customer support platform · v1</span><span>Saved locally</span></div>
-          <div className={styles.canvasArea}>
-            {nodes.map(([label, title, meta]) => <div className={styles.demoNode} key={title}><div className={styles.nodeLabel}>{label}</div><div className={styles.nodeTitle}>{title}</div><div className={styles.nodeMeta}>{meta}</div></div>)}
-            <ArrowRight className={`${styles.flowArrow} ${styles.arrow1}`} size={30} weight="light" /><ArrowRight className={`${styles.flowArrow} ${styles.arrow2}`} size={30} weight="light" /><ArrowRight className={`${styles.flowArrow} ${styles.arrow3}`} size={30} weight="light" /><ArrowRight className={`${styles.flowArrow} ${styles.arrow4}`} size={30} weight="light" />
-            <div className={styles.floatingReview}><div className={styles.reviewTop}><span><ShieldCheck size={13} /> Security review</span><span>3 findings</span></div><div className={styles.reviewText}>Identity is explicit. Add encryption ownership to the data path.</div></div>
-            <span className={`${styles.handNote} ${styles.canvasNote}`}><Scribble size={24} /> every connection carries meaning</span>
+      <section className={styles.hero} id="design">
+        <div className={styles.heroCopy}>
+          <h1><span><span>Design the system.</span></span>{" "}<span><span>Then build it.</span></span></h1>
+          <p>Turn a prompt into an editable architecture your coding agent can build from.</p>
+        </div>
+        <StartExperience key={template} initialTemplate={template} authenticated={authenticated} />
+      </section>
+
+      <section className={styles.workflow} id="product" aria-labelledby="workflow-title">
+        <h2 id="workflow-title">From prompt to implementation</h2>
+        <div className={styles.workflowBody}>
+          <div className={styles.steps}>
+            {steps.map(({ icon: Icon, title, text }) => <article key={title}>
+              <Icon size={22} aria-hidden="true" />
+              <div><h3>{title}</h3><p>{text}</p>{title === "Hand it off" && <Link href="#mcp-connector" className={styles.textLink}>See the MCP setup <ArrowRight size={15} aria-hidden="true" /></Link>}</div>
+            </article>)}
           </div>
+          <ArchitecturePreview />
         </div>
       </section>
-      <div className={styles.heroBreak} aria-hidden="true" />
-      <section id="product" className={styles.section}>
-        <div className={styles.sectionHeader}><div><span className={styles.handNote}>one model, many useful views ↓</span><h2>From vague idea to a system you can defend.</h2></div><p>Every action enriches the same typed model. Your canvas, reviews, documentation and exports stay aligned to a known version.</p></div>
-        <div className={styles.featureGrid}>{[
-          ["01", "Create without friction", "Start from a prompt, a trusted template, or a complete manual canvas. Signup waits until you choose to save."],
-          ["02", "Change with control", "AI proposes a visible diff. Apply it as one undoable transaction or cancel without touching your architecture."],
-          ["03", "Ship with context", "Generate version-bound reviews and implementation documentation from the semantic model—not from a screenshot."],
-        ].map(([index, title, copy]) => <article className={styles.feature} key={index}><span className={styles.featureIndex}>{index}</span><h3>{title}</h3><p>{copy}</p></article>)}</div>
+
+      <section className={styles.mcpSection} id="mcp-connector" aria-labelledby="mcp-title" tabIndex={-1}>
+        <div className={styles.mcpCopy}>
+          <h2 id="mcp-title">MCP Connector</h2>
+          <p>Give your coding agent read-only access to an exported version of your architecture, implementation brief, and canvas notes through Model Context Protocol (MCP).</p>
+          <ul className={styles.mcpAgents} aria-label="Supported coding agents" role="list">
+            {Object.values(mcpAgents).map(({ name }) => <li key={name}>{name}</li>)}
+          </ul>
+          {connectorExample && <TemplateLaunchButton template={connectorExample} label="Open example canvas" />}
+        </div>
+        <div className={styles.mcpInstructions}>
+          <h3>Connect your agent</h3>
+          <ol>
+            <li><strong>Open Handoff</strong><span>On the canvas, choose Connect a coding agent.</span></li>
+            <li><strong>Download the MCP server</strong><span>Select your agent and use the setup command or configuration shown. The server runs locally with Node.js.</span></li>
+            <li><strong>Ask your agent to read the design</strong><span>Copy the agent prompt to share the architecture before it starts coding. Export again when the design changes.</span></li>
+          </ol>
+        </div>
       </section>
-      <ArchitectureSandbox />
-      <section id="templates" className={styles.section}>
-        <div className={styles.sectionHeader}><div><span className={styles.handNote}>skip the blank-page feeling</span><h2>Begin with proven structure.</h2></div><p>Templates are provider-neutral, validated, editable, and available before authentication.</p></div>
-        <div className={styles.templateStrip}>{templates.slice(0, 4).map((item, index) => <a className={styles.template} href={`/start?template=${item.id}`} key={item.id}><span className={styles.templateCode}>0{index + 1} / {item.category}</span><strong>{item.name}</strong><span><Check size={15} /> Open template</span></a>)}</div>
+
+      <section className={styles.templateSection} id="templates" aria-labelledby="templates-title">
+        <div className={styles.templateIntro}>
+          <h2 id="templates-title">Start with a system you recognize.</h2>
+          <p>Preview common architectures and open an editable copy when you find one that fits.</p>
+          <a className={styles.textLink} href="/templates">View all templates <ArrowRight size={16} aria-hidden="true" /></a>
+        </div>
+        <div className={styles.templateList}>
+          {templates.slice(0, 4).map((template, index) => {
+            const Icon = templateIcons[index];
+            return <a href={`/templates#${template.id}`} key={template.id}>
+              <Icon size={23} aria-hidden="true" />
+              <div><strong>{template.name}</strong><span>{template.description}</span></div>
+              <ArrowDownRight size={19} aria-hidden="true" />
+            </a>;
+          })}
+        </div>
       </section>
-      <section id="security" className={styles.cta}><h2>Make the architecture understandable before it becomes expensive.</h2><ButtonLink href="/start" variant="secondary">Create your first diagram <ArrowRight size={16} /></ButtonLink></section>
+
+      <FeaturedCaseStudies />
+
+      <section id="security" className={styles.securitySection} aria-labelledby="security-title">
+        <h2 id="security-title">You control your architecture</h2>
+        <div className={styles.securityFeatures}>
+          {securityFeatures.map(({ icon: Icon, title, text }) => <article key={title}>
+            <Icon size={22} aria-hidden="true" />
+            <h3>{title}</h3><p>{text}</p>
+          </article>)}
+        </div>
+        <AnalyticsPreference />
+      </section>
+
+      <section id="pricing" className={styles.pricingSection} aria-labelledby="pricing-title">
+        <h2 id="pricing-title">Pricing</h2>
+        <div className={styles.planGrid}>
+          {Object.values(plans).map((plan) => <article key={plan.id} className={styles.plan}>
+            <h3>{plan.name}</h3><p className={styles.price}><strong>{plan.price}</strong><span> / month</span></p>
+            <ul><li>{plan.monthlyGenerations} AI architecture generations per month</li><li>Editable canvases and private workspace projects</li><li>Implementation briefs and MCP export</li></ul>
+            {plan.id === "free" ? <ButtonLink href={authenticated ? "/dashboard" : "/sign-in?mode=signup"}>{authenticated ? "Open workspace" : "Create free account"}</ButtonLink> : <a className={styles.textLink} href="mailto:hello@buildrax.ai?subject=BuildRAX%20Pro%20access">Request Pro access <ArrowRight size={15} aria-hidden="true" /></a>}
+          </article>)}
+        </div>
+      </section>
+
+      <section className={styles.finalCall}>
+        <h2>What are you building?</h2>
+        <a href="#design">Design from a prompt <ArrowDown size={17} className={styles.arrowUp} aria-hidden="true" /></a>
+      </section>
     </main>
+
     <footer className={styles.footer}>
-      <div className={styles.footerTop}>
-        <div className={styles.footerBrand}><Brand /><p>Model software architecture with the context to build, review and share it clearly.</p></div>
-        <div className={styles.footerLinks}>
-          <div><strong>Explore</strong><a href="/how-it-works">How it works</a><a href="/sandbox">Sandbox</a><a href="/templates">Templates</a></div>
-          <div><strong>Product</strong><a href="/start">Create a diagram</a><a href="/security">Security</a><a href="/dashboard">Your projects</a></div>
-          <div><strong>Resources</strong><a href="/templates">Architecture starters</a><a href="/security">Security approach</a><a href="mailto:hello@buildrax.ai">Contact</a></div>
-        </div>
-      </div>
-      <div className={styles.footerBottom}><span>© 2026 BuildRAX</span><span>Architecture with clarity. AI changes stay reviewable.</span></div>
+      <Brand />
+      <nav aria-label="Footer"><Link href="/how-it-works">How it works</Link><Link href="/case-studies">Case studies</Link><Link href="#security">Security &amp; privacy</Link><Link href="/dashboard">Projects</Link><a href="mailto:hello@buildrax.ai">Contact</a></nav>
+      <span>© 2026 BuildRAX</span>
     </footer>
   </div>;
 }

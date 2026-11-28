@@ -15,7 +15,7 @@ function authenticatedClient(userId: string, workspaceId: string | null = null) 
   query.in.mockReturnValue(query);
   query.order.mockReturnValue(query);
   query.limit.mockReturnValue(query);
-  return { auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: userId } }, error: null }) }, from: vi.fn().mockReturnValue(query) };
+  return { auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: userId, email_confirmed_at: "2026-09-22T00:00:00.000Z" } }, error: null }) }, from: vi.fn().mockReturnValue(query) };
 }
 
 beforeEach(() => {

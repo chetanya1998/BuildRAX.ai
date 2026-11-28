@@ -3,16 +3,30 @@ import { z } from "zod";
 
 const MAX_JSON_BYTES = 1_000_000;
 
-export async function readJson(request: Request) {
+export async function readJson(request: Request, maxBytes = MAX_JSON_BYTES) {
   const length = Number(request.headers.get("content-length") || 0);
-  if (length > MAX_JSON_BYTES) throw new HttpError(413, "Request body is too large.");
+  if (length > maxBytes) throw new HttpError(413, "Request body is too large.");
+  const reader = request.body?.getReader();
+  if (!reader) throw new HttpError(400, "Request body must be valid JSON.");
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytes = 0;
+  let raw = "";
   try {
-    const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > MAX_JSON_BYTES) throw new HttpError(413, "Request body is too large.");
-    return JSON.parse(raw);
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return JSON.parse(raw + decoder.decode());
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        void reader.cancel().catch(() => undefined);
+        throw new HttpError(413, "Request body is too large.");
+      }
+      raw += decoder.decode(value, { stream: true });
+    }
   } catch (error) {
     if (error instanceof HttpError) throw error;
     throw new HttpError(400, "Request body must be valid JSON.");
+  } finally {
+    reader.releaseLock();
   }
 }
 
@@ -35,6 +49,6 @@ export function inputValidationError(error: z.ZodError, requestId?: string) {
 export function apiError(error: unknown) {
   if (error instanceof HttpError) return NextResponse.json({ error: error.message }, { status: error.status, headers: error.headers });
   if (error && typeof error === "object" && "issues" in error) return NextResponse.json({ error: "Request validation failed.", details: error }, { status: 422 });
-  console.error("BuildRAX API failure", error instanceof Error ? { name: error.name, message: error.message } : "Unknown failure");
+  console.error("BuildRAX API failure", { name: error instanceof Error ? error.name : "Unknown failure" });
   return NextResponse.json({ error: "The request could not be completed safely." }, { status: 500 });
 }

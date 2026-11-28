@@ -61,6 +61,7 @@ function completedJobResponse() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionStorage.clear();
   vi.stubGlobal("fetch", vi.fn());
   vi.stubGlobal("crypto", { randomUUID: vi.fn(() => "11111111-1111-4111-8111-111111111111") });
 });
@@ -91,6 +92,19 @@ describe("new architecture journey", () => {
     expect(await screen.findByText("Workspace unavailable")).toBeVisible();
     expect(saveDraft).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("restores a guest prompt and its constraints after a generation failure and navigation", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ error: "Unavailable" }), { status: 503 }));
+    const { unmount } = render(<StartExperience />);
+    fireEvent.click(screen.getByRole("button", { name: "Try an example" }));
+    fireEvent.change(screen.getByLabelText("Cloud provider"), { target: { value: "AWS" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate architecture" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Unavailable");
+    unmount();
+    render(<StartExperience />);
+    expect((screen.getByLabelText("Architecture prompt") as HTMLTextAreaElement).value).toContain("booking app");
+    expect(screen.getByLabelText("Cloud provider")).toHaveValue("AWS");
   });
 
   it("sends architecture context as separate fields", async () => {
@@ -132,7 +146,8 @@ describe("new architecture journey", () => {
     expect(screen.getByLabelText("Architecture prompt")).toHaveValue(description);
   });
 
-  it("shows a validated first result before the user saves and opens it", async () => {
+  it("opens the validated draft directly and retries a failed local save", async () => {
+    vi.mocked(saveDraft).mockRejectedValueOnce(new Error("Storage is unavailable"));
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/api/v1/guest-session") return new Response(JSON.stringify({ expiresAt: Date.now() + 60_000 }), { status: 201 });
@@ -145,13 +160,9 @@ describe("new architecture journey", () => {
     fireEvent.change(screen.getByLabelText("Architecture prompt"), { target: { value: generationRequest.prompt } });
     fireEvent.click(screen.getByRole("button", { name: /generate architecture/i }));
 
-    expect(await screen.findByRole("heading", { name: /inspect what buildrax understood/i })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Facts" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Assumptions" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Unknowns" })).toBeVisible();
-    expect(saveDraft).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: /open validated architecture/i }));
+    const retry = await screen.findByRole("button", { name: "Retry opening canvas" });
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(retry);
     await waitFor(() => expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ prompt: generationRequest.prompt, status: "ready" })));
     expect(push).toHaveBeenCalledWith(`/draft/${generatedDiagram.id}`);
   });
@@ -174,11 +185,11 @@ describe("new architecture journey", () => {
     render(<StartExperience />);
     fireEvent.change(screen.getByLabelText("Architecture prompt"), { target: { value: generationRequest.prompt } });
     fireEvent.click(screen.getByRole("button", { name: /generate architecture/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel generation" }));
 
     expect(await screen.findByText(/completed stages are retained for retry/i)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /retry generation/i }));
-    expect(await screen.findByRole("heading", { name: /inspect what buildrax understood/i })).toBeVisible();
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/draft/${generatedDiagram.id}`));
     expect(retried).toBe(true);
   });
 });

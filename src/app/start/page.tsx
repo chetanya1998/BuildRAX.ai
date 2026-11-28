@@ -1,12 +1,8 @@
-import type { Metadata } from "next";
-import { StartExperience } from "@/components/start/start-experience";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-
-export const metadata: Metadata = { title: "Start building" };
+import { redirect } from "next/navigation";
+import { getTemplate } from "@/lib/domain/templates";
 
 export default async function StartPage({ searchParams }: { searchParams: Promise<{ template?: string }> }) {
   const { template } = await searchParams;
-  const supabase = await createSupabaseServerClient();
-  const authenticated = Boolean(supabase && (await supabase.auth.getUser()).data.user);
-  return <StartExperience initialTemplate={template} authenticated={authenticated} />;
+  const starter = typeof template === "string" ? getTemplate(template) : undefined;
+  redirect(starter ? `/?template=${encodeURIComponent(starter.id)}#design` : "/#design");
 }

@@ -13,7 +13,8 @@ const allowedTargets: Record<ArchitectureNode["category"], ArchitectureNode["cat
 
 export function validateConnection(source: ArchitectureNode, target: ArchitectureNode) {
   if (source.id === target.id) return { valid: false, reason: "Choose a different target." };
-  if (!allowedTargets[source.category].includes(target.category)) {
+  const isDatabaseChangeCapture = source.category === "data" && target.semanticType === "cdc-capture";
+  if (!isDatabaseChangeCapture && !allowedTargets[source.category].includes(target.category)) {
     return { valid: false, reason: `${source.category} components do not normally connect directly to ${target.category}.` };
   }
   return { valid: true, reason: "Compatible semantic connection." };

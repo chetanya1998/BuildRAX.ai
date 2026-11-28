@@ -1,6 +1,7 @@
 import "server-only";
 
 import { canonicalSha256 } from "@/lib/architecture-ir/snapshot";
+import { plans } from "@/lib/billing/plans";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { HttpError } from "@/lib/server/http";
 import type { RequestIdentity } from "@/lib/server/request-identity";
@@ -22,10 +23,12 @@ export async function createGenerationJob(options: {
   idempotencyKey: string;
   request: unknown;
   mode: GenerationMode;
+  requestedMode: GenerationMode;
 }) {
-  const payload = { request: options.request, mode: options.mode };
+  const admin = adminClient();
+  const payload = { request: options.request, mode: options.requestedMode };
   const checksum = await canonicalSha256(payload);
-  const { data, error } = await adminClient().rpc("create_generation_job", {
+  const args = {
     target_subject: options.identity.subjectKey,
     target_user: options.identity.userId,
     target_workspace: options.identity.workspaceId,
@@ -33,24 +36,31 @@ export async function createGenerationJob(options: {
     request_checksum: checksum,
     request_payload: payload,
     generation_mode: options.mode,
-    estimated_cost_units: options.mode === "deterministic" ? 0 : 1,
+    estimated_cost_units: options.mode === "provider" ? 1 : 0,
     subject_request_limit: options.identity.kind === "user" ? 20 : 5,
     workspace_request_limit: 100,
     window_seconds: 600,
     queue_limit: boundedEnvironmentInteger("GENERATION_QUEUE_CAPACITY", 100, 1, 10_000),
-  });
+  };
+  let { data, error } = await admin.rpc("create_distribution_generation_job", { ...args, free_monthly_limit: plans.free.monthlyGenerations, pro_monthly_limit: plans.pro.monthlyGenerations });
+  // The staged migration may be absent in a developer's database.
+  if (error?.code === "PGRST202" && process.env.NODE_ENV !== "production" && options.mode === "deterministic") ({ data, error } = await admin.rpc("create_generation_job", args));
   if (error?.code === "P0001") {
-    const retryAfter = error.message.match(/:(\d+)$/)?.[1] ?? "60";
-    const message = error.message.includes("queue")
-      ? "Generation capacity is full. Retry shortly."
-      : "Generation rate limit reached.";
-    throw new HttpError(429, message, { "retry-after": retryAfter });
+    const retry = error.message.match(/:(\d+)$/)?.[1] ?? "60";
+    const message = /monthly/i.test(error.message) ? "You’ve reached your plan’s monthly AI generation limit. Your allowance resets at the start of the next month (UTC)." : error.message.includes("queue") ? "Generation capacity is full. Retry shortly." : "Generation rate limit reached. Try again later.";
+    throw new HttpError(429, message, { "retry-after": retry });
   }
+  if (error?.code === "PGRST202") throw new HttpError(503, "Generation protection is temporarily unavailable.", { "retry-after": "30" });
   if (error?.code === "22023" && /Idempotency/.test(error.message)) throw new HttpError(409, "Idempotency key conflict.");
   if (error) throw new HttpError(500, "Generation job could not be created.");
   const row = data?.[0] as { job_id: string; job_status: string; job_progress: number; retry_after_seconds: number } | undefined;
   if (!row) throw new HttpError(500, "Generation job creation returned no job.");
   return row;
+}
+
+export async function readCachedSynthesis(jobId: string, subjectKey: string, version: string) {
+  const { data, error } = await adminClient().rpc("read_cached_generation_synthesis", { target_job: jobId, target_subject: subjectKey, cache_version: version });
+  return error ? null : data;
 }
 
 export async function readGenerationJob(jobId: string, subjectKey: string) {

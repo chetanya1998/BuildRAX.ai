@@ -1,53 +1,87 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { generateInspectAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
+import { openCanvasMenu } from "./canvas-actions";
+import { generateAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
 
 test.beforeEach(async ({ page }) => { await installGenerationJobFixture(page); });
 
 test("auto layout preserves manually nudged positions through undo and reload", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Full canvas authoring is desktop-only.");
   await page.goto("/start?template=multi-tenant-saas");
-  await generateInspectAndOpen(page);
+  await generateAndOpen(page);
   const service = page.locator('[data-id="saas-service"]');
   await service.click();
   const original = await service.evaluate((element) => (element as HTMLElement).style.transform);
   await page.keyboard.press("Shift+ArrowRight");
   await expect.poll(() => service.evaluate((element) => (element as HTMLElement).style.transform)).not.toBe(original);
   const manual = await service.evaluate((element) => (element as HTMLElement).style.transform);
-  await page.getByRole("button", { name: "Auto layout", exact: true }).click();
+  await (await openCanvasMenu(page, "Tools")).getByRole("button", { name: "Auto layout", exact: true }).click();
   await expect(page.getByText("Layout updated. Manually positioned components were preserved.", { exact: true })).toBeVisible();
   expect(await service.evaluate((element) => (element as HTMLElement).style.transform)).toBe(manual);
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Undo", exact: true }).click();
   expect(await service.evaluate((element) => (element as HTMLElement).style.transform)).toBe(manual);
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(() => service.evaluate((element) => (element as HTMLElement).style.transform)).toBe(original);
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Redo", exact: true }).click();
   await expect.poll(() => service.evaluate((element) => (element as HTMLElement).style.transform)).toBe(manual);
   // Recovery is debounced; let the existing writer finish before reopening.
   await page.waitForTimeout(1500);
   await page.reload();
   await expect(service).toBeVisible();
-  await page.getByRole("button", { name: "Auto layout", exact: true }).click();
+  await (await openCanvasMenu(page, "Tools")).getByRole("button", { name: "Auto layout", exact: true }).click();
   await expect(page.getByText("Layout updated. Manually positioned components were preserved.", { exact: true })).toBeVisible();
   expect(await service.evaluate((element) => (element as HTMLElement).style.transform)).toBe(manual);
 });
 
-test("landing keeps the prompt out of the hero and routes into onboarding", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Design software architecture with clarity." })).toBeVisible();
-  await expect(page.locator("textarea")).toHaveCount(0);
-  await page.getByRole("link", { name: /let's get started building/i }).first().click();
-  await expect(page).toHaveURL(/\/start$/);
-  await expect(page.getByRole("textbox", { name: "Architecture prompt" })).toBeVisible();
+test("the single prompt survives browsing Templates and visiting Sandbox", async ({ page }) => {
+  await page.goto("/start");
+  await expect(page).toHaveURL(/\/#design$/);
+  await expect(page.getByRole("heading", { name: "Design the system. Then build it." })).toBeVisible();
+  const prompt = page.getByRole("textbox", { name: "Architecture prompt" });
+  await prompt.fill("Design a tenant-aware support platform.");
+  await page.getByRole("link", { name: "Browse templates", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "System design templates" })).toBeVisible();
+  await page.getByLabel("View assumptions for Multi-tenant SaaS").click();
+  const template = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Multi-tenant SaaS" }) });
+  await expect(template.getByText("Assumptions", { exact: true })).toBeVisible();
+  await page.goto("/sandbox");
+  await expect(prompt).toHaveCount(0);
+  await page.getByRole("link", { name: "Design your own system" }).click();
+  await expect(prompt).toHaveCount(1);
+  await expect(prompt).toHaveValue("Design a tenant-aware support platform.");
+  await expect(page.getByRole("button", { name: "Blank canvas" })).toBeEnabled();
+});
+
+test("template handoff downloads the guest architecture without a server request", async ({ page }) => {
+  await page.route("**/api/v1/ai/documentation", (route) => route.abort());
+  await page.goto("/templates");
+  await page.getByRole("button", { name: "Use template" }).first().click();
+  await page.getByRole("button", { name: "Handoff", exact: true }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download brief" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("multi-tenant-saas.v1.md");
+  const markdown = await readFile(await file.path(), "utf8");
+  expect(markdown).toContain("## Component responsibilities");
+  expect(markdown).toContain("Tenant service");
 });
 
 test("a template can create a recoverable guest canvas", async ({ page }) => {
   await page.goto("/start?template=multi-tenant-saas");
-  await generateInspectAndOpen(page);
+  const generateButton = page.getByRole("button", { name: /open template canvas/i });
+  await expect(generateButton).toBeEnabled();
+  await generateButton.click();
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await expect(page.getByLabel("Canvas tools")).toBeVisible();
   await expect(page.getByText("Tenant service")).toBeVisible();
   await expect(page.locator(".react-flow__node-semantic")).toHaveCount(15);
-  await expect(page.getByRole("link", { name: /Projects/i })).toBeVisible();
+  const file = page.getByRole("button", { name: "File", exact: true });
+  await file.focus();
+  await file.press("Enter");
+  await expect(page.getByRole("link", { name: "Projects", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(file).toBeFocused();
+  await expect(page.getByRole("link", { name: "Projects", exact: true })).toHaveCount(0);
 });
 
 test("template library opens a populated canvas directly", async ({ page }) => {
@@ -60,7 +94,7 @@ test("template library opens a populated canvas directly", async ({ page }) => {
 test("the desktop editor selects without disrupting the canvas and edits a semantic label inline", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Mobile intentionally does not expose the full drawing inspector.");
   await page.goto("/start?template=multi-tenant-saas");
-  await generateInspectAndOpen(page);
+  await page.getByRole("button", { name: /open template canvas/i }).click();
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await expect(page.getByText("Inspector", { exact: true })).toHaveCount(0);
   await page.getByText("Tenant service", { exact: true }).click();
@@ -130,7 +164,7 @@ test("canvas interaction state keeps tools exclusive and keyboard input scoped",
   await expect(page.getByRole("complementary", { name: "Explore architecture" })).toBeVisible();
   await page.getByLabel("Search architecture").fill("x");
   await expect(page.getByLabel("Search architecture")).toHaveValue("x");
-  await page.getByRole("button", { name: "Exit Explore" }).click();
+  await (await openCanvasMenu(page, "View")).getByRole("button", { name: "Exit Explore", exact: true }).click();
   await page.keyboard.press("n");
   const palette = page.getByRole("complementary", { name: "Semantic components" });
   await expect(palette).toBeVisible();
@@ -146,6 +180,72 @@ test("canvas interaction state keeps tools exclusive and keyboard input scoped",
   await page.keyboard.press("Escape");
   await expect(pointer).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("Canvas action cancelled.")).toBeVisible();
+});
+
+test("a multiline sticky note can be placed, edited, and recovered", async ({ page }, testInfo) => {
+  const mobile = testInfo.project.name === "mobile";
+  await page.goto("/#design");
+  await page.getByRole("button", { name: "Blank canvas" }).click();
+  await expect(page).toHaveURL(/\/draft\//);
+
+  const tool = page.getByRole("button", { name: "Sticky note (K)", exact: true });
+  if (mobile) await tool.tap();
+  else await tool.click();
+  const pane = page.locator(".react-flow__pane");
+  await expect(pane).toHaveCSS("cursor", "crosshair");
+  const position = { x: 90, y: 170 };
+  if (mobile) await pane.tap({ position });
+  else await pane.click({ position });
+
+  const editor = page.getByRole("textbox", { name: "Sticky note text" });
+  const note = page.locator(".react-flow__node-primitive");
+  const content = "Retry if latency > 500 ms\nRecord the timeout.";
+  await expect(editor).toBeFocused();
+  await editor.fill(content);
+  if (mobile) await pane.tap({ position: { x: 90, y: 380 } });
+  else await editor.press("Control+Enter");
+  await expect(editor).toHaveCount(0);
+  await expect(note).toContainText("Record the timeout.");
+
+  if (!mobile) {
+    await page.keyboard.press("Control+z");
+    await expect(note).toHaveText("Double-click to write…");
+    await page.keyboard.press("Control+Shift+z");
+    await expect(note).toContainText("Record the timeout.");
+
+    const initial = (await note.boundingBox())!;
+    await page.mouse.move(initial.x + 30, initial.y + 18);
+    await page.mouse.down();
+    await page.mouse.move(initial.x + 100, initial.y + 48, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => (await note.boundingBox())?.x).toBeGreaterThan(initial.x + 50);
+
+    const handle = note.locator(".react-flow__resize-control.handle.bottom.right");
+    await expect(handle).toBeVisible();
+    const corner = (await handle.boundingBox())!;
+    const x = corner.x + corner.width / 2;
+    const y = corner.y + corner.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 48, y + 22, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => (await note.boundingBox())?.width).toBeGreaterThan(initial.width + 30);
+  }
+
+  await expect(page.getByLabel("Browser recovery status")).toHaveText("Saved locally");
+  await page.reload();
+  await expect(note).toContainText("Retry if latency > 500 ms");
+  if (mobile) {
+    await note.tap();
+    await page.getByRole("button", { name: "Edit", exact: true }).tap();
+    await page.getByRole("button", { name: "Edit sticky note", exact: true }).tap();
+  } else {
+    await note.dblclick();
+  }
+  await expect(editor).toHaveValue(content);
+  await editor.fill("Discard this edit");
+  await editor.press("Escape");
+  await expect(note).toContainText("Record the timeout.");
 });
 
 test("freehand captures a continuous smooth stroke across its live preview", async ({ page }, testInfo) => {
@@ -185,9 +285,9 @@ test("freehand captures a continuous smooth stroke across its live preview", asy
   const stroke = page.locator('.react-flow__node-primitive [aria-label="Freehand drawing"] path').last();
   await expect(stroke).toBeVisible();
   await expect.poll(async () => ((await stroke.getAttribute("d"))?.match(/ C /g) ?? []).length).toBeGreaterThan(12);
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(primitives).toHaveCount(countBefore);
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Redo", exact: true }).click();
   await expect(primitives).toHaveCount(countBefore + 1);
   await page.mouse.move(center.x, center.y);
   await page.mouse.down();
@@ -203,10 +303,11 @@ test("freehand captures a continuous smooth stroke across its live preview", asy
 test("documentation supports markdown writing, slash inserts, and a live canvas embed", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "The full document workspace is desktop-first.");
   await page.goto("/start?template=multi-tenant-saas");
-  await generateInspectAndOpen(page);
+  await page.getByRole("button", { name: /open template canvas/i }).click();
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
 
-  await page.getByRole("button", { name: "Docs" }).click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("button", { name: "Documentation", exact: true }).click();
   await expect(page.getByLabel("Documentation workspace")).toBeVisible();
   await page.getByRole("button", { name: "Write" }).click();
   const editor = page.getByLabel("Documentation editor");
@@ -228,10 +329,11 @@ test("documentation supports markdown writing, slash inserts, and a live canvas 
 test("documentation controls expose tooltips and perform their editing actions", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "The full document workspace is desktop-first.");
   await page.goto("/start?template=multi-tenant-saas");
-  await generateInspectAndOpen(page);
+  await page.getByRole("button", { name: /open template canvas/i }).click();
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await page.getByText("Tenant service", { exact: true }).click();
-  await page.getByRole("button", { name: "Docs" }).click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("button", { name: "Documentation", exact: true }).click();
   const workspace = page.getByLabel("Documentation workspace");
   await expect(workspace).toBeVisible();
   await workspace.getByRole("button", { name: "Write document", exact: true }).click();
@@ -321,7 +423,7 @@ test("components command palette filters, handles empty results, and supports ke
   await page.getByLabel("Open semantic components").click();
   const palette = page.getByRole("complementary", { name: "Semantic components" });
   await expect(palette).toBeVisible();
-  await expect(palette.getByText("30 available")).toBeVisible();
+  await expect(palette.getByText("78 available")).toBeVisible();
   await palette.getByRole("button", { name: /Filter Data components/i }).click();
   await expect(palette.getByText("Vector Database", { exact: true })).toBeVisible();
   await expect(palette.getByText("Web Browser", { exact: true })).toHaveCount(0);
@@ -334,9 +436,25 @@ test("components command palette filters, handles empty results, and supports ke
   await expect(palette.getByLabel("Hosted LLM Figma SVG icon")).toBeVisible();
   await search.fill("web browser");
   await expect(palette.getByLabel("Web Browser open-source icon")).toBeVisible();
-  await search.fill("vector");
+  await search.fill("DLQ");
+  await expect(palette.getByLabel("Dead-Letter Queue open-source icon")).toBeVisible();
   await search.press("Enter");
-  await expect(page.getByRole("status")).toContainText("Click the canvas to place Vector Database.");
+  await expect(page.getByRole("status")).toContainText("Click the canvas to place Dead-Letter Queue.");
+  await page.locator(".react-flow__pane").click({ position: { x: 85, y: 105 } });
+  await expect(page.getByText("Dead-Letter Queue", { exact: true })).toBeVisible();
+  const draftId = new URL(page.url()).pathname.split("/").at(-1);
+  await expect.poll(() => page.evaluate((id) => new Promise<boolean>((resolve, reject) => {
+    const open = indexedDB.open("buildrax-guest");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const database = open.result;
+      const get = database.transaction("drafts").objectStore("drafts").get(id!);
+      get.onsuccess = () => { resolve(get.result?.diagram.nodes.some((node: { semanticType: string }) => node.semanticType === "dead-letter-queue") ?? false); database.close(); };
+      get.onerror = () => { reject(get.error); database.close(); };
+    };
+  }), draftId)).toBe(true);
+  await page.reload();
+  await expect(page.getByText("Dead-Letter Queue", { exact: true })).toBeVisible();
 });
 
 test("components palette preserves the component drag payload contract", async ({ page }, testInfo) => {
@@ -391,7 +509,7 @@ test("mobile components palette keeps the search and category hierarchy readable
 test("desktop component nodes resize and connector handles create an edge", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Mobile intentionally supports light editing only.");
   await page.goto("/start?template=multi-tenant-saas");
-  await generateInspectAndOpen(page);
+  await page.getByRole("button", { name: /open template canvas/i }).click();
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
 
   const service = page.locator('[data-id="saas-service"]');
@@ -430,7 +548,7 @@ test("desktop component nodes resize and connector handles create an edge", asyn
 test("semantic connect mode previews valid targets, explains rejection, and undoes as one action", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Mobile intentionally supports light editing only.");
   await page.goto("/start?template=multi-tenant-saas");
-  await generateInspectAndOpen(page);
+  await generateAndOpen(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
 
   const edges = page.locator(".react-flow__edge");
@@ -454,16 +572,16 @@ test("semantic connect mode previews valid targets, explains rejection, and undo
 
   await cache.click();
   await expect(edges).toHaveCount(edgesBefore + 1);
-  await page.getByRole("button", { name: "Undo" }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(edges).toHaveCount(edgesBefore);
-  await page.getByRole("button", { name: "Redo" }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Redo", exact: true }).click();
   await expect(edges).toHaveCount(edgesBefore + 1);
 
   const texture = page.getByLabel("Line texture");
   await expect(texture).toBeVisible();
   await texture.selectOption("dashed");
   await expect(texture).toHaveValue("dashed");
-  await page.getByRole("button", { name: "Undo" }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(texture).toHaveValue("solid");
 
   await worker.click();
@@ -475,7 +593,7 @@ test("semantic connect mode previews valid targets, explains rejection, and undo
 test("pointer selection moves nodes, supports multi-selection, and exposes persistent node styles", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Desktop owns marquee selection and node styling.");
   await page.goto("/start?template=multi-tenant-saas");
-  await generateInspectAndOpen(page);
+  await page.getByRole("button", { name: /open template canvas/i }).click();
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
 
   const pointer = page.getByRole("button", { name: "Pointer / select" });
@@ -538,7 +656,7 @@ test("pointer selection moves nodes, supports multi-selection, and exposes persi
 test("pointer drag creates an area selection across canvas nodes", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Desktop owns marquee selection.");
   await page.goto("/start?template=multi-tenant-saas");
-  await generateInspectAndOpen(page);
+  await page.getByRole("button", { name: /open template canvas/i }).click();
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await page.getByRole("button", { name: "Pointer / select" }).click();
 
@@ -553,33 +671,27 @@ test("pointer drag creates an area selection across canvas nodes", async ({ page
   await expect.poll(async () => page.locator(".react-flow__node.selected").count()).toBeGreaterThan(1);
 });
 
-test("the landing sandbox explains security outcomes interactively", async ({ page }) => {
-  await page.goto("/");
+test("the Sandbox explains security outcomes interactively", async ({ page }) => {
+  await page.goto("/sandbox");
   await page.getByRole("button", { name: "Access denied" }).click();
   await expect(page.getByRole("button", { name: "Access denied" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("Blocked before project data loads")).toBeVisible();
 });
 
-test("landing feedback stays applied and the hero canvas communicates flow", async ({ page }) => {
+test("the landing shows the system example with finite motion and honors reduced motion", async ({ page }) => {
   await page.goto("/");
+  const preview = page.getByRole("figure", { name: "Example BuildRAX architecture canvas" });
+  await expect(preview.getByText("Booking API")).toBeVisible();
+  await expect(preview.getByText("Implementation brief")).toBeVisible();
+  const headline = page.getByRole("heading", { name: "Design the system. Then build it." });
+  const openingLine = headline.getByText("Design the system.", { exact: true });
+  expect(await openingLine.evaluate((element) => getComputedStyle(element).animationIterationCount)).toBe("1");
 
-  await expect(page.getByText("Semantic architecture", { exact: true })).toHaveCount(0);
-  await expect(page.getByText(/No account required for your first diagram/i)).toHaveCount(0);
-
-  const node = page.locator('[aria-label="Example BuildRAX architecture canvas"] [class*="demoNode"]').first();
-  await expect(node).toBeVisible();
-  expect(await node.evaluate((element) => getComputedStyle(element).animationName)).toContain("canvas-node-cycle");
-
-  const colors = await page.locator("#sandbox").evaluate((element) => ({
-    section: getComputedStyle(element).backgroundColor,
-    page: getComputedStyle(document.body).backgroundColor,
-  }));
-  expect(colors.section).toBe(colors.page);
-
-  const feature = page.locator("#product article").first();
-  const featurePadding = await feature.evaluate((element) => Number.parseFloat(getComputedStyle(element).paddingTop));
-  expect(featurePadding).toBeLessThanOrEqual(22);
-  expect(featurePadding).toBeGreaterThanOrEqual(20);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(openingLine).toHaveCSS("animation-name", "none");
+  await page.goto("/sandbox");
+  await page.getByRole("button", { name: "Access denied" }).click();
+  await expect(page.getByText("Blocked before project data loads")).toBeVisible();
 });
 
 test("landing navigation adapts without losing the core sections", async ({ page }, testInfo) => {
@@ -587,10 +699,52 @@ test("landing navigation adapts without losing the core sections", async ({ page
   if (testInfo.project.name === "mobile") {
     await page.getByRole("button", { name: "Open navigation" }).click();
     await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Sandbox" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Pricing" })).toBeVisible();
   } else {
     const primaryNavigation = page.getByRole("navigation", { name: "Primary" });
     await expect(primaryNavigation).toBeVisible();
-    await expect(primaryNavigation.getByRole("link", { name: "Sandbox" })).toBeVisible();
+    await expect(primaryNavigation.getByRole("link", { name: "Pricing" })).toBeVisible();
   }
+});
+
+test("flow preview explains each handoff and keeps the diagram version intact", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/templates");
+  await page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Transactional outbox", exact: true }) }).getByRole("button", { name: "Use template" }).click();
+  await page.getByRole("button", { name: "Play preview", exact: true }).click();
+  const preview = page.getByRole("complementary", { name: "Architecture flow preview" });
+  await expect(preview.getByRole("status")).toHaveText("Overview");
+  await preview.getByRole("button", { name: "Next step" }).click();
+  await expect(preview.getByRole("status")).toHaveText("Step 1 of 5");
+  await expect(preview.getByText("Workspace client passes information to Tenant API.")).toBeVisible();
+  await preview.getByRole("button", { name: "Next step" }).click();
+  const step = preview.getByRole("region", { name: "Current step" });
+  await expect(step.getByRole("heading", { name: "Workspace client → Tenant API" })).toBeVisible();
+  await expect(step.getByText("Workspace client asks Tenant API for information or requests a change.")).toBeInViewport();
+  await expect(step.getByText("Tenant request", { exact: true })).toBeVisible();
+  await expect(step.getByText("The requested information or a reply about whether the change went through.")).toBeVisible();
+  await expect(step.getByText("http-rest · HTTPS", { exact: false })).toBeHidden();
+  await step.getByText("Technical details", { exact: true }).click();
+  await expect(step.getByText("http-rest · HTTPS", { exact: false })).toBeVisible();
+  await expect(page.locator(".react-flow__edge.animated")).toHaveCount(1);
+  await preview.getByLabel("Jump to step").selectOption("5");
+  await expect(preview.getByRole("status")).toHaveText("Preview complete");
+  const results = preview.getByRole("region", { name: "Walkthrough results" });
+  await expect(results.getByText("Domain event stream")).toBeVisible();
+  await expect(results.getByText("A record that other parts of the system can read and act on.")).toBeVisible();
+  await page.clock.install();
+  await preview.getByRole("button", { name: "Replay", exact: true }).click();
+  await expect(preview.getByRole("status")).toHaveText("Overview");
+  await page.clock.fastForward(9500);
+  await expect(preview.getByRole("status")).toHaveText("Step 1 of 5");
+  await page.clock.fastForward(3500);
+  await expect(preview.getByRole("status")).toHaveText("Step 1 of 5");
+  await page.clock.fastForward(4000);
+  await expect(preview.getByRole("status")).toHaveText("Step 2 of 5");
+  await step.getByText("Technical details", { exact: true }).click();
+  await expect(preview.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await preview.getByRole("button", { name: "Close flow preview" }).click();
+  await expect(preview).toHaveCount(0);
+  await page.getByRole("button", { name: "Play preview", exact: true }).click();
+  await expect(preview.getByText("Architecture v1")).toBeVisible();
 });

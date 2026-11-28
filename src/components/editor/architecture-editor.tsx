@@ -25,6 +25,7 @@ import {
   Circle,
   Code2,
   Copy,
+  Focus,
   Diamond,
   Download,
   Eraser,
@@ -45,6 +46,7 @@ import {
   MousePointer2,
   PanelRightClose,
   PenLine,
+  Play,
   Pencil,
   Redo2,
   RotateCcw,
@@ -56,8 +58,10 @@ import {
   SlidersHorizontal,
   SendToBack,
   Sparkles,
+  StickyNote,
   Square,
   Type,
+  Trash2,
   Underline,
   Undo2,
   X,
@@ -68,6 +72,7 @@ import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } 
 import { FreehandPreview, type FreehandPreviewHandle } from "./freehand-preview";
 import { ScenarioPanel, type ScenarioFrame } from "./scenario-panel";
 import { seedPatternScenarios } from "@/lib/architecture-ir/scenarios";
+import dynamic from "next/dynamic";
 import { Brand } from "@/components/ui/brand";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -76,6 +81,7 @@ import type { ArchitectureIR } from "@/lib/architecture-ir/schema";
 import type { TraceabilityBundle } from "@/lib/intelligence/schema";
 import { catalogByType, categoryMeta, nodeCatalog } from "@/lib/domain/catalog";
 import { validateConnection } from "@/lib/domain/compatibility";
+import { documentArchitectureIR, reviewArchitectureIR } from "@/lib/ai/provider";
 import { architectureIRToMermaid, downloadText, safeFilename } from "@/lib/domain/export";
 import { createConnector, createNode } from "@/lib/domain/factory";
 import { autoLayout } from "@/lib/domain/layout";
@@ -89,13 +95,18 @@ import { useCloudSave } from "./use-cloud-save";
 import { PrimitiveNode, type PrimitiveFlowNode } from "./primitive-node";
 import { SemanticNode, type SemanticFlowNode } from "./semantic-node";
 import { SemanticCatalogIcon } from "./semantic-catalog-icon";
+import { CanvasMenus } from "./canvas-menus";
+import { AgentConnection } from "./agent-connection";
+import type { FlowPreviewStep } from "@/lib/domain/flow-preview";
 import styles from "./editor.module.css";
 import { InspectorTextField } from "./inspector-text-field";
 import { ExplorePanel } from "./explore-panel";
 import { emptyExploreFocus, type ExploreFocus } from "@/lib/architecture-ir/explore";
 
+const FlowPreviewPanel = dynamic(() => import("./flow-preview-panel").then((module) => module.FlowPreviewPanel), { ssr: false });
+
 type EditorNode = SemanticFlowNode | PrimitiveFlowNode;
-type Panel = "components" | "review" | "docs" | "export" | "history" | null;
+type Panel = "components" | "review" | "docs" | "export" | "history" | "preview" | null;
 type VersionSummary = {
   version: number;
   ir_version: number;
@@ -127,6 +138,7 @@ const figmaIconCrop: Partial<Record<string, { x: number; y: number }>> = {
 function defaultPrimitiveDimensions(kind: PrimitiveTool) {
   if (kind === "image") return { width: 280, height: 180 };
   if (kind === "text") return { width: 260, height: 56 };
+  if (kind === "sticky-note") return { width: 210, height: 155 };
   if (kind === "freehand") return { width: 120, height: 70 };
   if (kind === "frame") return { width: 360, height: 240 };
   if (kind === "line" || kind === "arrow") return { width: 180, height: 20 };
@@ -335,15 +347,22 @@ function documentBlocks(markdown: string, diagram?: Diagram, onFocusNode: (id: s
 type ProjectOption = { id: string; name: string };
 type DocumentSource = "user-edit" | "ai-generated" | "guest-migration" | "legacy";
 type DocumentCloudState = "saved" | "pending" | "saving" | "conflict" | "error";
-type EditorProps = { initialDiagram: Diagram; initialIR?: ArchitectureIR; initialTraceability?: TraceabilityBundle; initialIrVersion?: number; initialDocument?: string; initialDocumentVersion?: number; initialDocumentSource?: DocumentSource; readOnly?: boolean; persisted?: boolean; projectId?: string; projectOptions?: ProjectOption[]; recoveryScope?: RecoveryScope; initialRecovery?: RecoveryRecord; recoveredUnsynced?: boolean };
+type EditorProps = { initialDiagram: Diagram; initialIR?: ArchitectureIR; initialTraceability?: TraceabilityBundle; initialIrVersion?: number; initialDocument?: string; initialDocumentVersion?: number; initialDocumentSource?: DocumentSource; readOnly?: boolean; persisted?: boolean; projectId?: string; projectOptions?: ProjectOption[]; recoveryScope?: RecoveryScope; initialRecovery?: RecoveryRecord; recoveredUnsynced?: boolean; startPreview?: boolean };
 
-function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceability, initialIrVersion = 0, initialDocument = "", initialDocumentVersion = 0, initialDocumentSource = "legacy", readOnly: accessReadOnly = false, persisted = false, projectId, projectOptions = [], initialRecovery, recoveredUnsynced = false }: EditorProps) {
+function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceability, initialIrVersion = 0, initialDocument = "", initialDocumentVersion = 0, initialDocumentSource = "legacy", readOnly: accessReadOnly = false, persisted = false, projectId, projectOptions = [], initialRecovery, recoveredUnsynced = false, startPreview = false }: EditorProps) {
+  const [panel, setPanel] = useState<Panel>(startPreview && initialDiagram.nodes.length ? "preview" : null);
+  const [previewStep, setPreviewStep] = useState<FlowPreviewStep | null>(null);
+  const [previewFloating, setPreviewFloating] = useState(false);
+  const [previewWhole, setPreviewWhole] = useState(false);
+  const previewCamera = useRef<object | null>(null);
+  const previewTrigger = useRef<HTMLButtonElement>(null);
+  const previewOpen = panel === "preview";
   const [exploring, setExploring] = useState(accessReadOnly);
   const [exploreFocus, setExploreFocus] = useState<ExploreFocus>(emptyExploreFocus);
   const [showScenarios, setShowScenarios] = useState(false);
   const [scenarioFrame, setScenarioFrame] = useState<ScenarioFrame | null>(null);
   const scenarioPreview = useRef(false);
-  const readOnly = accessReadOnly || exploring || Boolean(scenarioFrame?.step);
+  const readOnly = accessReadOnly || previewOpen || exploring || Boolean(scenarioFrame?.step);
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
   const [diagram, setDiagram] = useState(() => diagramSchema.parse(initialDiagram));
@@ -353,7 +372,6 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
   const { tool, drawDraft, pendingComponentType, editingTextId, renamingNodeId, pendingConnectionSourceId } = interaction;
   const freehandPreview = useRef<FreehandPreviewHandle>(null);
   const strokePointer = useRef<number | null>(null);
-  const [panel, setPanel] = useState<Panel>(null);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string>("all");
   const [past, setPast] = useState<Diagram[]>([]);
@@ -514,7 +532,7 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
   const selectedNode = diagram.nodes.find((node) => node.id === selectedId);
   const selectedConnector = diagram.connectors.find((connector) => connector.id === selectedId);
   const selectedPrimitive = diagram.primitives.find((item) => item.id === selectedId);
-  const filteredCatalog = nodeCatalog.filter((item) => (category === "all" || item.category === category) && `${item.name} ${item.description}`.toLowerCase().includes(search.toLowerCase()));
+  const filteredCatalog = nodeCatalog.filter((item) => (category === "all" || item.category === category) && `${item.name} ${item.description} ${item.semanticType} ${item.shortCode} ${item.defaultProtocols.join(" ")}`.toLowerCase().includes(search.trim().toLowerCase()));
   const categoryKeys = Object.keys(categoryMeta) as Array<keyof typeof categoryMeta>;
   const componentGroups = categoryKeys
     .filter((key) => category === "all" || key === category)
@@ -650,6 +668,44 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
   }, [connectionHoverTargetId, diagram.nodes, pendingConnectionSourceId]);
   const edges = useMemo(() => flowEdges(diagram, selectedId, connectionPreview), [connectionPreview, diagram, selectedId]);
   const visibleEdges = useMemo(() => focused ? edges.map((edge) => ({ ...edge, animated: false, style: { ...edge.style, opacity: !activeFocus.flowIds.includes(edge.id) ? .2 : 1, strokeWidth: activeFocus.flowIds.includes(edge.id) ? 4 : edge.style?.strokeWidth } })) : edges, [edges, focused, activeFocus.flowIds]);
+  const activeArc = previewOpen ? previewStep?.arc : undefined;
+  const activeTo = previewOpen ? previewStep?.to.id : undefined;
+  const activeFrom = activeArc?.from.id;
+  const previewEdges = useMemo(() => {
+    const base = visibleEdges;
+    if (!previewOpen) return base;
+    return base.map((edge) => edge.id === activeArc?.connector.id
+      ? { ...edge, animated: true, className: activeArc.reverse ? styles.previewEdgeReverse : undefined, style: { stroke: "var(--accent)", strokeWidth: 3, strokeDasharray: "7 7" }, zIndex: 4 }
+      : { ...edge, animated: false });
+  }, [visibleEdges, previewOpen, activeArc]);
+  const previewNodes = useMemo(() => activeTo
+    ? visibleNodes.map((node) => node.id === activeTo || node.id === activeFrom ? { ...node, className: styles.previewNode } : node)
+    : visibleNodes, [visibleNodes, activeTo, activeFrom]);
+
+  useEffect(() => {
+    if (!previewOpen || !instance) return;
+    const prior = instance.getViewport();
+    const session = {};
+    previewCamera.current = session;
+    return () => {
+      void instance.setViewport(prior, { duration: 0 }).finally(() => {
+        if (previewCamera.current === session) previewCamera.current = null;
+      });
+    };
+  }, [previewOpen, instance]);
+
+  useEffect(() => {
+    if (!instance || !previewOpen) return;
+    let frame = requestAnimationFrame(() => {
+      // The diagram viewport is resized when the panel docks or undocks.
+      frame = requestAnimationFrame(() => {
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const nodes = !previewWhole && activeTo ? (activeFrom ? [{ id: activeFrom }, { id: activeTo }] : [{ id: activeTo }]) : undefined;
+        void instance.fitView({ nodes, padding: nodes ? .38 : .20, maxZoom: 1.05, duration: reduced ? 0 : 240 });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [instance, activeFrom, activeTo, previewOpen, previewFloating, previewWhole]);
 
   useEffect(() => {
     setRenderNodes((current) => modelNodes.map((next) => {
@@ -725,10 +781,15 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
 
   useEffect(() => {
     function isTypingTarget(target: EventTarget | null) {
-      return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || (target instanceof HTMLElement && target.isContentEditable);
+      return target instanceof HTMLElement && Boolean(target.closest("input, textarea, select, [contenteditable=true], [aria-label='Canvas menus'] [role=group]"));
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || readOnly || isTypingTarget(event.target)) return;
+      if (event.defaultPrevented) return;
+      if (previewOpen) {
+        if (event.key === "Escape" && !event.defaultPrevented) closeFlowPreview();
+        return;
+      }
+      if (readOnly || isTypingTarget(event.target)) return;
       const key = event.key.toLowerCase();
       if ((event.metaKey || event.ctrlKey) && key === "z") { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
       if ((event.metaKey || event.ctrlKey) && key === "y") { event.preventDefault(); redo(); return; }
@@ -746,6 +807,12 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
       if (key === "n") { activateTool("select"); setPanel((current) => current === "components" ? null : "components"); }
       if (key === "c") activateTool("connect");
       if (key === "s") activateTool("rectangle");
+      if (key === "enter" && selectedPrimitive?.kind === "sticky-note" && !event.defaultPrevented
+        && event.target instanceof HTMLElement && event.target.closest(".react-flow__node")?.getAttribute("data-id") === selectedPrimitive.id) {
+        event.preventDefault();
+        activatePrimitiveTextEdit(selectedPrimitive.id);
+        return;
+      }
       if (key === "enter" && (selectedNode || selectedConnector)) setInspectorOpen(true);
       if (key === "r") activateTool("rectangle");
       if (key === "o") activateTool("circle");
@@ -754,6 +821,7 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
       if (key === "l") activateTool("line");
       if (key === "a") activateTool("arrow");
       if (key === "t") activateTool("text");
+      if (key === "k") chooseStickyNote();
       if (key === "p") activateTool("freehand");
       if (key === "x") activateTool("eraser");
       if (key === "escape") {
@@ -928,7 +996,7 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
     const id = crypto.randomUUID();
     commit((current) => ({ ...current, primitives: [...current.primitives, { id, kind, position, dimensions, text: "", style }] }));
     selectOnly(id);
-    if (kind === "text") dispatchInteraction({ type: "begin-text-edit", id });
+    if (kind === "text" || kind === "sticky-note") dispatchInteraction({ type: "begin-text-edit", id });
     else if (kind !== "freehand") activateTool("select");
   }
 
@@ -1015,10 +1083,25 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
     setConnectionHoverTargetId((current) => current === node.id ? null : current);
   }
 
+  function chooseStickyNote() {
+    setPanel(null);
+    activateTool("sticky-note");
+    setMessage("");
+  }
+
   function onPaneClick(event: React.MouseEvent) {
     if (ignoreNextPaneClick.current) { ignoreNextPaneClick.current = false; return; }
     const position = instance?.screenToFlowPosition({ x: event.clientX, y: event.clientY }) ?? { x: 200, y: 200 };
     if (pendingComponentType) { addComponent(pendingComponentType, position); return; }
+    if (tool === "sticky-note" && !readOnly) {
+      if (diagram.primitives.length >= 300) {
+        activateTool("select");
+        setMessage("This canvas has reached its object limit.");
+        return;
+      }
+      addPrimitive("sticky-note", position);
+      return;
+    }
     if (tool === "connect") {
       if (pendingConnectionSourceId) {
         dispatchInteraction({ type: "finish-connection" });
@@ -1047,7 +1130,7 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
   }
 
   function saveViewport(viewport: { x: number; y: number; zoom: number }) {
-    if (readOnlyRef.current || scenarioPreview.current) return;
+    if (readOnlyRef.current || scenarioPreview.current || previewCamera.current) return;
     const previous = latest.current.viewport;
     if (Math.abs(previous.x - viewport.x) < 1 && Math.abs(previous.y - viewport.y) < 1 && Math.abs(previous.zoom - viewport.zoom) < .001) return;
     setDiagram((current) => ({ ...current, viewport }));
@@ -1352,7 +1435,12 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
   }
 
   async function runReview() {
-    setPanel("review"); setLoadingPanel(true);
+    setPanel("review");
+    if (!persisted) {
+      setReviews(reviewArchitectureIR(architectureIRFromDiagram(diagram, irBase.current), diagram.version));
+      return;
+    }
+    setLoadingPanel(true);
     try {
       const ir = architectureIRFromDiagram(diagram, irBase.current);
       const response = await fetch("/api/v1/ai/reviews", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ diagram, ir, presentation: presentationFromDiagram(diagram), irVersion: Math.max(1, irVersion.current), persist: persisted && cloudSave.state === "saved" }) });
@@ -1365,7 +1453,13 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
 
   async function generateDocs() {
     if (docs && !window.confirm("Replace your current document with a generated draft?")) return;
-    setPanel("docs"); setLoadingPanel(true);
+    setPanel("docs");
+    if (!persisted) {
+      documentSource.current = "ai-generated";
+      setDocs(formatArchitectureBrief());
+      return;
+    }
+    setLoadingPanel(true);
     try {
       const ir = architectureIRFromDiagram(diagram, irBase.current);
       const response = await fetch("/api/v1/ai/documentation", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ diagram, ir, presentation: presentationFromDiagram(diagram), irVersion: Math.max(1, irVersion.current), persist: false }) });
@@ -1413,20 +1507,28 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
     setChangePlan(null); setCommand("");
   }
 
+  function formatArchitectureBrief() {
+    const ir = architectureIRFromDiagram(diagram, irBase.current);
+    return documentArchitectureIR(ir, Math.max(1, irVersion.current), diagram.version);
+  }
+
+  async function copyAgentHandoff() {
+    try {
+      const instruction = "Inspect the current repository before proposing changes. Map relevant files to the architecture below, flag conflicts and unresolved decisions, then propose one scoped implementation slice and its acceptance checks. Ask for confirmation before making changes.";
+      await navigator.clipboard.writeText(`${instruction}\n\n${formatArchitectureBrief()}`);
+      setMessage("Starter prompt and architecture brief copied.");
+    } catch {
+      setMessage("Copy is unavailable. Download the architecture brief from Handoff.");
+    }
+  }
+
   async function exportFile(format: "json" | "mermaid" | "markdown" | "png" | "svg") {
     const ir = architectureIRFromDiagram(diagram, irBase.current);
     if (format === "json") return downloadText(JSON.stringify(ir, null, 2), safeFilename(ir.intent.title, "json"), "application/json");
     if (format === "mermaid") return downloadText(architectureIRToMermaid(ir), safeFilename(ir.intent.title, "mmd"), "text/plain");
     if (format === "markdown") {
-      let markdown = docs;
-      if (!markdown) {
-        const response = await fetch("/api/v1/ai/documentation", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ diagram, ir, presentation: presentationFromDiagram(diagram), irVersion: Math.max(1, irVersion.current), persist: false }) });
-        const body = await response.json();
-        if (!response.ok) throw new Error(body.error ?? "Documentation export failed.");
-        markdown = body.markdown;
-        setDocs(markdown);
-      }
-      return downloadText(markdown, safeFilename(diagram.title, "md"), "text/markdown");
+      const markdown = formatArchitectureBrief();
+      return downloadText(markdown, safeFilename(diagram.title, `v${diagram.version}.md`), "text/markdown");
     }
     const viewport = document.querySelector(`.${styles.reactFlow} .react-flow__viewport`) as HTMLElement | null;
     if (!viewport) return;
@@ -1439,7 +1541,9 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
     { tool: "rectangle", label: "Rectangle (R)", icon: <Square size={17} /> }, { tool: "circle", label: "Circle (O)", icon: <Circle size={17} /> },
     { tool: "diamond", label: "Diamond (D)", icon: <Diamond size={17} /> }, { tool: "frame", label: "Frame (F)", icon: <Frame size={17} /> },
     { tool: "line", label: "Line (L) — place a relationship", icon: <Minus size={17} /> }, { tool: "arrow", label: "Arrow (A) — place a directional arrow", icon: <ArrowRight size={17} /> },
-    { tool: "text", label: "Text (T)", icon: <Type size={17} /> }, { tool: "freehand", label: "Freehand (P)", icon: drawDraft?.kind === "freehand" ? <PenLine size={18} /> : <Pencil size={17} /> }, { tool: "connect", label: "Connect components (C)", icon: <Cable size={17} /> }, { tool: "eraser", label: "Eraser (X) — remove objects", icon: <Eraser size={17} /> },
+    { tool: "text", label: "Text (T)", icon: <Type size={17} /> },
+    { tool: "sticky-note", label: "Sticky note (K)", icon: <StickyNote size={17} /> },
+    { tool: "freehand", label: "Freehand (P)", icon: drawDraft?.kind === "freehand" ? <PenLine size={18} /> : <Pencil size={17} /> }, { tool: "connect", label: "Connect components (C)", icon: <Cable size={17} /> }, { tool: "eraser", label: "Eraser (X) — remove objects", icon: <Eraser size={17} /> },
   ];
 
   useEffect(() => {
@@ -1459,30 +1563,83 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
     return () => window.document.removeEventListener("click", protectInternalNavigation, true);
   }, [cloudSave, localRecovery, readOnly]);
 
+  const showInspector = !panel && inspectorOpen && Boolean(selectedNode || selectedConnector);
+  const dock = previewOpen ? "preview" : panel === "docs" ? documentView === "document" ? "document" : "docs" : showInspector || panel === "review" || panel === "export" || panel === "history" ? "details" : undefined;
+  const fitCanvas = () => instance?.fitView({ padding: .18, duration: 300, maxZoom: 1 });
+
+  function openFlowPreview() {
+    setPreviewStep(null);
+    setPreviewFloating(false);
+    setPreviewWhole(false);
+    activateTool("select");
+    setInspectorOpen(false);
+    setAiExpanded(false);
+    setPanel("preview");
+  }
+
+  function closeFlowPreview() {
+    setPanel(null);
+    requestAnimationFrame(() => previewTrigger.current?.focus());
+  }
+
   return <div className={styles.screen}>
     <header className={styles.topbar}>
-      <Brand /><span>/</span><div className={styles.crumb}><input aria-label="Diagram title" value={diagram.title} readOnly={readOnly} onChange={(event) => setDiagram((current) => ({ ...current, title: event.target.value }))} onBlur={() => commit((current) => current)} /><span className={styles.status} aria-label="Browser recovery status"><span className={styles.statusDot} />{readOnly ? "Read only" : localRecovery.error ? "Browser recovery failed" : localRecovery.status === "saved" ? "Saved locally" : "Saving locally…"}{persisted && ` · Cloud ${cloudSave.state.replace("auth-required", "sign-in required")}`}</span></div>
+      <div className={styles.editorBrand}><Brand /></div>
+      <div className={styles.crumb}>
+        <input aria-label="Diagram title" value={diagram.title} readOnly={readOnly || previewOpen} onChange={(event) => setDiagram((current) => ({ ...current, title: event.target.value }))} onBlur={() => { if (!previewOpen) commit((current) => current); }} />
+        <span className={styles.status} aria-label="Browser recovery status"><span className={styles.statusDot} />{readOnly ? "Read only" : localRecovery.error ? "Browser recovery failed" : localRecovery.status === "saved" ? "Saved locally" : "Saving locally…"}{persisted && ` · Cloud ${cloudSave.state.replace("auth-required", "sign-in required")}`}</span>
+      </div>
+      <CanvasMenus menus={[
+        { label: "File", content: <>
+          <a href="/dashboard"><FolderKanban size={15} /> Projects</a>
+          {!readOnly && <button onClick={() => persisted ? setMessage("Canvas cloud saving runs automatically. Documents are currently recovered on this device only. Check both save indicators before leaving.") : setShowSaveGate(true)}><Save size={15} /> {persisted ? "Save status" : "Save to workspace"}</button>}
+          <button onClick={() => setPanel("export")}><Download size={15} /> Export architecture</button>
+          {persisted && <button onClick={() => void openHistory()}><History size={15} /> Version history</button>}
+          {persisted && projectId && <button onClick={() => void toggleShareLink()}><Share2 size={15} /> {shareLink ? "Revoke share link" : "Share read-only link"}</button>}
+          {persisted && projectOptions.some((project) => project.id !== projectId) && <div className={styles.menuSection}>
+            <p>Switch project</p>
+            {projectOptions.filter((project) => project.id !== projectId).map((project) => <a key={project.id} href={`/projects/${project.id}/canvas`}>{project.name}</a>)}
+          </div>}
+        </> },
+        ...(!readOnly ? [{ label: "Edit", content: <>
+          <button onClick={undo} disabled={previewOpen || !past.length}><Undo2 size={15} /> Undo</button>
+          <button onClick={redo} disabled={previewOpen || !future.length}><Redo2 size={15} /> Redo</button>
+          {selectedPrimitive?.kind === "sticky-note" && <button onClick={() => activatePrimitiveTextEdit(selectedPrimitive.id)} disabled={previewOpen}><StickyNote size={15} /> Edit sticky note</button>}
+          <button onClick={duplicateSelected} disabled={previewOpen || (!selectedNode && !selectedPrimitive)}><Copy size={15} /> Duplicate selection</button>
+          <button onClick={() => { setPanel(null); setInspectorOpen(true); }} disabled={previewOpen || (!selectedNode && !selectedConnector)}><SlidersHorizontal size={15} /> Edit properties</button>
+          <button onClick={removeSelected} disabled={previewOpen || (!selectedId && !selectedNodeIds.length)}><Trash2 size={15} /> Delete selection</button>
+        </> }] : []),
+        { label: "View", content: <>
+          <button className={`${styles.topButton} ${styles.exploreToggle}`} aria-label={exploring ? "Exit Explore" : "Explore architecture"} aria-pressed={exploring} disabled={accessReadOnly || previewOpen || showScenarios || hasTransientInteraction(interaction) || loadingPanel || Boolean(dragSnapshot)} onClick={toggleExplore}>{exploring ? "Exit Explore" : "Explore"}</button>
+        <button className={`${styles.topButton} ${styles.exploreToggle}`} aria-label="Open scenarios" disabled={previewOpen || showScenarios || hasTransientInteraction(interaction) || loadingPanel || Boolean(dragSnapshot)} onClick={() => { setShowScenarios(true); setPanel(null); setInspectorOpen(false); setAiExpanded(false); dispatchInteraction({ type: "activate-tool", tool: "select" }); }}>Scenarios</button>
+        <button onClick={fitCanvas}><Focus size={15} /> Fit canvas</button>
+          <button onClick={() => instance?.zoomIn()}><ZoomIn size={15} /> Zoom in</button>
+          <button onClick={() => instance?.zoomOut()}><ZoomOut size={15} /> Zoom out</button>
+          <button onClick={() => setShowMiniMap((current) => !current)}><Map size={15} /> {showMiniMap ? "Hide minimap" : "Show minimap"}</button>
+        </> },
+        { label: "Tools", content: <>
+          {!readOnly && <><button onClick={() => setPanel("components")}><Boxes size={15} /> Component library</button>
+          <button onClick={runLayout} disabled={previewOpen}><LayoutDashboard size={15} /> Auto layout</button></>}
+          <button onClick={runReview}><ShieldCheck size={15} /> Review architecture</button>
+          <button onClick={() => setPanel("docs")}><FileText size={15} /> Documentation</button>
+        </> },
+      ]} />
       <div className={styles.topActions}>
-        <button className={`${styles.topButton} ${styles.exploreToggle}`} aria-label={exploring ? "Exit Explore" : "Explore architecture"} aria-pressed={exploring} disabled={accessReadOnly || showScenarios || hasTransientInteraction(interaction) || loadingPanel || Boolean(dragSnapshot)} onClick={toggleExplore}>{exploring ? "Exit Explore" : "Explore"}</button>
-        <button className={`${styles.topButton} ${styles.exploreToggle}`} aria-label="Open scenarios" disabled={showScenarios || hasTransientInteraction(interaction) || loadingPanel || Boolean(dragSnapshot)} onClick={() => { setShowScenarios(true); setPanel(null); setInspectorOpen(false); setAiExpanded(false); dispatchInteraction({ type: "activate-tool", tool: "select" }); }}>Scenarios</button>
-        {!readOnly && <>{persisted && projectOptions.length > 0 ? <details className={styles.projectSwitcher}><summary className={styles.topButton}><FolderKanban size={14} /><span>Switch project</span></summary><nav aria-label="Switch project">{projectOptions.map((project) => project.id === projectId ? <span key={project.id} aria-current="page">{project.name}<small>Current</small></span> : <a key={project.id} href={`/projects/${project.id}/canvas`}>{project.name}</a>)}<a href="/dashboard">View all projects</a></nav></details> : <ButtonLink href="/dashboard" variant="secondary"><FolderKanban size={14} /><span>Projects</span></ButtonLink>}
-          <button className={styles.topButton} aria-label="Auto layout" onClick={runLayout}><LayoutDashboard size={14} /><span>Auto layout</span></button><button className={styles.topButton} aria-label="Review" onClick={runReview}><ShieldCheck size={14} /><span>Review</span></button><button className={styles.topButton} aria-label="Docs" onClick={() => setPanel("docs")}><FileText size={14} /><span>Docs</span></button><button className={styles.topButton} aria-label="Export" onClick={() => setPanel("export")}><Download size={14} /><span>Export</span></button>
-          {persisted && <button className={styles.topButton} aria-label="History" onClick={() => void openHistory()}><History size={14} /><span>History</span></button>}{persisted && projectId && <button className={styles.topButton} onClick={() => void toggleShareLink()}><Share2 size={14} /><span>{shareLink ? "Revoke share" : "Share"}</span></button>}
-          <button className={styles.topButton} aria-label="Save" onClick={() => persisted ? setMessage("Canvas cloud saving runs automatically. Documents are currently recovered on this device only. Check both save indicators before leaving.") : setShowSaveGate(true)}><Save size={14} /><span>Save</span></button>
-        </>}
+        <button className={`${styles.topButton} ${styles.previewButton}`} ref={previewTrigger} onClick={openFlowPreview} disabled={previewOpen || showScenarios || hasTransientInteraction(interaction) || Boolean(dragSnapshot) || !diagram.nodes.length} aria-label="Play preview"><Play size={15} /><span>Play preview</span></button>
+        <button className={`${styles.topButton} ${styles.handoffButton}`} onClick={() => setPanel("export")}><Download size={14} /><span>Handoff</span></button>
         <ThemeToggle />
       </div>
     </header>
-    <main className={styles.workspace}>
+    <main className={styles.workspace} data-dock={dock} data-preview-floating={previewOpen && previewFloating}>
       {!readOnly && localRecovery.error && <div className={styles.recoveryWarning} role="alert">
         <strong>Local recovery needs attention</strong><p>{localRecovery.error}</p>
         <button onClick={localRecovery.download}>Download recovery copy</button>
         <button onClick={localRecovery.retry}>Retry local save</button>
       </div>}
       {persisted && cloudSave.message && <div className={styles.cloudWarning} role="status">{cloudSave.message}</div>}
-      <div ref={canvasBoundsRef} className={`${styles.canvas} ${inspectorOpen && (selectedNode || selectedConnector) && panel === null ? styles.canvasWithInspector : ""}`} data-side-panel={exploring || panel === "export" || panel === "review" || panel === "history"} data-exploring={exploring} data-tool={tool} data-interaction={interactionName(interaction)} onDragOver={onCanvasDragOver} onDrop={onCanvasDrop} onDoubleClick={onCanvasDoubleClick} onPointerCancel={cancelPointerInteraction}>
-        <ReactFlow<EditorNode, Edge> className={styles.reactFlow} nodes={visibleNodes} edges={visibleEdges} nodeTypes={nodeTypes} onInit={setInstance} onNodesChange={onNodesChange} onConnect={onConnect} onConnectStart={onConnectStart} onConnectEnd={onConnectEnd} onNodeClick={onCanvasNodeClick} onNodeMouseEnter={onCanvasNodeMouseEnter} onNodeMouseLeave={onCanvasNodeMouseLeave}
-          onNodeDoubleClick={(_, node) => { if (readOnly || tool !== "select") return; selectOnly(node.id); if (node.type === "semantic") { dispatchInteraction({ type: "begin-node-rename", id: node.id }); setInspectorOpen(false); } else if ((node.data as PrimitiveFlowNode["data"]).primitive.kind === "text") { activatePrimitiveTextEdit(node.id); } else { setInspectorOpen(true); } }}
+      <div ref={canvasBoundsRef} className={`${styles.canvas} ${inspectorOpen && (selectedNode || selectedConnector) && panel === null ? styles.canvasWithInspector : ""}`} data-side-panel={exploring && !previewOpen && !panel} data-exploring={exploring} data-tool={tool} data-interaction={interactionName(interaction)} onDragOver={onCanvasDragOver} onDrop={onCanvasDrop} onDoubleClick={onCanvasDoubleClick} onPointerCancel={cancelPointerInteraction}>
+        <ReactFlow<EditorNode, Edge> className={styles.reactFlow} nodes={previewNodes} edges={previewEdges} nodeTypes={nodeTypes} onInit={setInstance} onNodesChange={onNodesChange} onConnect={onConnect} onConnectStart={onConnectStart} onConnectEnd={onConnectEnd} onNodeClick={onCanvasNodeClick} onNodeMouseEnter={onCanvasNodeMouseEnter} onNodeMouseLeave={onCanvasNodeMouseLeave}
+          onNodeDoubleClick={(_, node) => { if (readOnly || tool !== "select") return; selectOnly(node.id); if (node.type === "semantic") { dispatchInteraction({ type: "begin-node-rename", id: node.id }); setInspectorOpen(false); } else if (["text", "sticky-note"].includes((node.data as PrimitiveFlowNode["data"]).primitive.kind)) { activatePrimitiveTextEdit(node.id); } else { setInspectorOpen(true); } }}
           onEdgeClick={(_, edge) => { if (!readOnly && tool === "eraser") removeById(edge.id, true); else { selectOnly(edge.id); setInspectorOpen(false); if (exploring) setExploreFocus({ componentIds: [edge.source, edge.target], flowIds: [edge.id] }); } }}
           onEdgeDoubleClick={(_, edge) => { if (readOnly) return; selectOnly(edge.id); setInspectorOpen(true); }}
           onNodeDragStart={() => { if (!readOnly) setDragSnapshot(structuredClone(diagram)); }} onNodeDragStop={finishNodeDrag} onPaneClick={onPaneClick} onPointerMove={updateDrawing} onPointerDown={startDrawing} onPointerUp={finishDrawing} onLostPointerCapture={() => { if (strokePointer.current !== null) cancelPointerInteraction(); }} onMove={(_, viewport) => setZoom((current) => current === Math.round(viewport.zoom * 100) ? current : Math.round(viewport.zoom * 100))} onMoveEnd={(_, viewport) => saveViewport(viewport)} panOnDrag={tool === "pan" || readOnly} panActivationKeyCode="Space" nodesDraggable={!readOnly && tool === "select" && editingTextId === null} nodesConnectable={!readOnly && (tool === "select" || tool === "connect" || tool === "line" || tool === "arrow")} elementsSelectable={tool === "select" || readOnly} selectionOnDrag={!readOnly && tool === "select"} selectionMode={SelectionMode.Partial} multiSelectionKeyCode="Shift" deleteKeyCode={null} snapToGrid={false} fitView={!initialRecovery?.revision && (diagram.nodes.length > 0 || diagram.primitives.length > 0)} fitViewOptions={{ padding: .18, maxZoom: 1 }} defaultViewport={diagram.viewport} minZoom={.15} maxZoom={2.5}>
@@ -1491,21 +1648,34 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
             const proposals = seedPatternScenarios(architectureIRFromDiagram(current, irBase.current), traceabilityBase.current).slice(0, 20 - (current.scenarios?.length ?? 0));
             return proposals.length ? { ...current, scenarios: [...(current.scenarios ?? []), ...proposals] } : current;
           })} />}
-          <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--border-strong)" />{showMiniMap && <MiniMap pannable zoomable bgColor="var(--surface)" maskColor="color-mix(in srgb, var(--bg) 74%, transparent)" nodeColor={(node) => node.type === "semantic" ? categoryMeta[(node.data as SemanticFlowNode["data"]).component.category].color : "var(--text-secondary)"} />}
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--border-strong)" />{showMiniMap && !previewOpen && <MiniMap pannable zoomable bgColor="var(--surface)" maskColor="color-mix(in srgb, var(--bg) 74%, transparent)" nodeColor={(node) => node.type === "semantic" ? categoryMeta[(node.data as SemanticFlowNode["data"]).component.category].color : "var(--text-secondary)"} />}
         </ReactFlow>
       </div>
-      {exploreIR && !showScenarios && <ExplorePanel key={JSON.stringify(exploreIR)} ir={exploreIR} traceability={traceabilityBase.current} selectedId={selectedId} onFocus={focusExplore} />}
+      {exploreIR && !previewOpen && !showScenarios && <ExplorePanel key={JSON.stringify(exploreIR)} ir={exploreIR} traceability={traceabilityBase.current} selectedId={selectedId} onFocus={focusExplore} />}
+      {!readOnly && !panel && !diagram.nodes.length && !diagram.primitives.length && tool === "select" && !pendingComponentType && <div className={styles.emptyCanvas}>
+        <Boxes size={24} aria-hidden="true" />
+        <strong>Start your architecture</strong>
+        <p>Add a component or pick a drawing tool.</p>
+        <button onClick={() => setPanel("components")}>Browse components</button>
+      </div>}
       <div className={styles.mobileNotice}>Mobile light-edit mode: pan, zoom, select and edit labels. Use desktop for drawing and connection creation.</div>
       {!readOnly && <><input ref={imageInputRef} className={styles.visuallyHidden} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" onChange={(event) => { addImage(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} /><div className={styles.toolbar} aria-label="Canvas tools">{toolbar.map((item, index) => { const isDrawingFreehand = item.tool === "freehand" && drawDraft?.kind === "freehand"; const label = isDrawingFreehand ? "Drawing freehand — release to finish" : item.label; return <span key={item.tool} style={{ display: "contents" }}>{index === 3 || index === 7 || index === 9 ? <span className={styles.toolDivider} /> : null}<button className={`${styles.tool} ${tool === item.tool ? styles.toolActive : ""} ${isDrawingFreehand ? styles.toolDrawing : ""}`} title={label} data-tooltip={label} aria-label={label} aria-pressed={tool === item.tool} onClick={() => activateTool(item.tool)}>{item.icon}</button></span>; })}<span className={styles.toolDivider} /><button className={styles.tool} title="Add image" data-tooltip="Add image" aria-label="Add image" onClick={() => imageInputRef.current?.click()}><ImagePlus size={17} /></button><button className={`${styles.tool} ${panel === "components" ? styles.toolActive : ""}`} title="Components (N)" data-tooltip="Components (N)" aria-label="Open semantic components" aria-pressed={panel === "components"} onClick={() => setPanel(panel === "components" ? null : "components")}><Boxes size={18} /></button></div><div className={styles.toolHint} role="status" aria-live="polite" data-interaction={interactionName(interaction)}>{toolHint}</div></>}
       {!readOnly && tool === "arrow" && <div className={styles.arrowPicker} role="group" aria-label="Arrow style"><button className={arrowStyle === "end" ? styles.pickerActive : ""} aria-label="End arrow" onClick={() => setArrowStyle("end")}>→</button><button className={arrowStyle === "start" ? styles.pickerActive : ""} aria-label="Start arrow" onClick={() => setArrowStyle("start")}>←</button><button className={arrowStyle === "both" ? styles.pickerActive : ""} aria-label="Both-end arrow" onClick={() => setArrowStyle("both")}>↔</button><button className={arrowStyle === "none" ? styles.pickerActive : ""} aria-label="Headless arrow" onClick={() => setArrowStyle("none")}>—</button><span className={styles.bottomDivider} />{(["solid", "dashed", "dotted"] as const).map((texture) => <button key={texture} className={arrowTexture === texture ? styles.pickerActive : ""} aria-label={`${texture} arrow`} onClick={() => setArrowTexture(texture)}>{texture === "solid" ? "━" : texture === "dashed" ? "┄" : "┈"}</button>)}</div>}
       {!readOnly && selectedPrimitive?.kind === "text" && <div className={styles.textFormatBar} role="group" aria-label="Text formatting"><button aria-label="Decrease font size" onClick={() => updateSelectedPrimitiveStyle({ fontSize: String(Math.max(12, Number(selectedPrimitive.style.fontSize ?? 20) - 2)) })}>A−</button><span>{selectedPrimitive.style.fontSize ?? "20"} px</span><button aria-label="Increase font size" onClick={() => updateSelectedPrimitiveStyle({ fontSize: String(Math.min(48, Number(selectedPrimitive.style.fontSize ?? 20) + 2)) })}>A+</button><span className={styles.bottomDivider} />{(["hand", "sans", "serif", "mono"] as const).map((font) => <button key={font} className={selectedPrimitive.style.fontFamily === font || (!selectedPrimitive.style.fontFamily && font === "sans") ? styles.pickerActive : ""} aria-label={`${font} font`} onClick={() => updateSelectedPrimitiveStyle({ fontFamily: font })}>{font === "hand" ? "✎" : font === "sans" ? "Aa" : font === "serif" ? "Ag" : "<>"}</button>)}<span className={styles.bottomDivider} /><button className={selectedPrimitive.style.fontWeight === "bold" ? styles.pickerActive : ""} aria-label="Bold text" onClick={() => updateSelectedPrimitiveStyle({ fontWeight: selectedPrimitive.style.fontWeight === "bold" ? "normal" : "bold" })}><Bold size={14} /></button><button className={selectedPrimitive.style.fontStyle === "italic" ? styles.pickerActive : ""} aria-label="Italic text" onClick={() => updateSelectedPrimitiveStyle({ fontStyle: selectedPrimitive.style.fontStyle === "italic" ? "normal" : "italic" })}><Italic size={14} /></button><button className={selectedPrimitive.style.textDecoration === "underline" ? styles.pickerActive : ""} aria-label="Underline text" onClick={() => updateSelectedPrimitiveStyle({ textDecoration: selectedPrimitive.style.textDecoration === "underline" ? "none" : "underline" })}><Underline size={14} /></button><label title="Text color"><span className={styles.textColorSwatch} style={{ background: selectedPrimitive.style.color ?? "#111827" }} /><input type="color" aria-label="Text color" value={selectedPrimitive.style.color ?? "#111827"} onChange={(event) => updateSelectedPrimitiveStyle({ color: event.target.value })} /></label></div>}
       {!readOnly && selectedNodeIds.length > 0 && <div className={styles.layerControls} role="group" aria-label="Selection actions"><span className={styles.selectionCount} aria-live="polite">{selectedNodeIds.length} selected</span>{selectedNode && selectedNodeIds.length === 1 && <button aria-label="Edit node style" title="Edit node style" data-tooltip="Edit node style" onClick={() => setInspectorOpen(true)}><SlidersHorizontal size={15} /></button>}<button aria-label="Bring to front" title="Bring to front" data-tooltip="Bring to front" onClick={() => moveSelectedLayer("front")}><BringToFront size={15} /></button><button aria-label="Send to back" title="Send to back" data-tooltip="Send to back" onClick={() => moveSelectedLayer("back")}><SendToBack size={15} /></button><button aria-label="Clear selection" title="Clear selection" data-tooltip="Clear selection" onClick={() => selectOnly(null)}><X size={15} /></button></div>}
       <div className={styles.bottomBar}><button className={tool === "select" ? styles.bottomToolActive : ""} title="Pointer / select (V)" data-tooltip="Pointer / select (V)" aria-label="Pointer / select" aria-pressed={tool === "select"} onClick={() => activateTool("select")}><MousePointer2 size={15} /></button><button className={tool === "pan" ? styles.bottomToolActive : ""} title="Hand / pan (H)" data-tooltip="Hand / pan (H)" aria-label="Hand / pan" aria-pressed={tool === "pan"} onClick={() => activateTool("pan")}><Hand size={15} /></button><span className={styles.bottomDivider} /><button title={showMiniMap ? "Hide mini map" : "Show mini map"} data-tooltip={showMiniMap ? "Hide mini map" : "Show mini map"} aria-label="Toggle mini map" onClick={() => setShowMiniMap((current) => !current)}><Map size={15} /></button><button title="Undo" data-tooltip="Undo" aria-label="Undo" onClick={undo} disabled={!past.length}><Undo2 size={15} /></button><button title="Redo" data-tooltip="Redo" aria-label="Redo" onClick={redo} disabled={!future.length}><Redo2 size={15} /></button><span className={styles.bottomDivider} /><button title="Zoom out" data-tooltip="Zoom out" aria-label="Zoom out" onClick={() => instance?.zoomOut()}><ZoomOut size={15} /></button><button className={styles.zoom} title="Fit canvas" data-tooltip="Fit canvas" onClick={() => instance?.fitView({ padding: .18, duration: 300, maxZoom: 1 })}>{zoom}%</button><button title="Zoom in" data-tooltip="Zoom in" aria-label="Zoom in" onClick={() => instance?.zoomIn()}><ZoomIn size={15} /></button></div>
-      {diagram.assumptions.length > 0 && <div className={styles.assumptions}><strong>{diagram.assumptions.length} assumptions</strong><br />{diagram.assumptions[0].text}</div>}
+      {diagram.nodes.length > 0 && <details className={styles.canvasOverview}>
+        <summary>Architecture overview</summary>
+        <div>
+          <p>{diagram.nodes.length} components · {diagram.connectors.length} flows</p>
+          {irBase.current?.intent.summary && <p>{irBase.current.intent.summary}</p>}
+          {diagram.assumptions.length > 0 && <><strong>Assumptions</strong><ul>{diagram.assumptions.map((item) => <li key={item.id}>{item.text}</li>)}</ul></>}
+        </div>
+      </details>}
       {!readOnly && (aiExpanded ? <div className={`${styles.aiBar} ${inspectorOpen && (selectedNode || selectedConnector) && panel === null ? styles.aiBarWithInspector : ""}`}><Sparkles size={14} /><input autoFocus value={command} onChange={(event) => setCommand(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") requestChange(); if (event.key === "Escape") setAiExpanded(false); }} placeholder="Describe an architecture change…" aria-label="AI architecture change" /><button className={styles.aiSend} onClick={requestChange} aria-label="Preview AI change"><Send size={14} /></button><button className={styles.aiClose} onClick={() => setAiExpanded(false)} aria-label="Collapse AI change input"><X size={14} /></button></div> : <button className={`${styles.aiLauncher} ${inspectorOpen && (selectedNode || selectedConnector) && panel === null ? styles.aiLauncherWithInspector : ""}`} onClick={() => setAiExpanded(true)} aria-label="Open AI architecture change" aria-expanded="false"><Sparkles size={15} /><span>Ask AI</span></button>)}
       {panel === "components" && <aside className={`${styles.componentPalette} ${componentDetached ? styles.componentPaletteDetached : ""} ${draggingComponentPalette ? styles.componentPaletteMoving : ""}`} aria-label={quickInsertPosition ? "Connect a component" : "Semantic components"} style={componentDetached ? { left: componentPalettePosition.x, top: componentPalettePosition.y } : undefined}>
         <header className={styles.componentPaletteHeader}>
-          <div className={styles.componentPaletteTitle}><strong>{quickInsertPosition ? "Connect a component" : "Components"}</strong><span>{quickInsertPosition ? `From ${quickInsertSource?.name ?? "selected component"}` : `${nodeCatalog.length} available`}</span></div>
+          <div className={styles.componentPaletteTitle}><strong>{quickInsertPosition ? "Connect a component" : "Component library"}</strong><span>{quickInsertPosition ? `From ${quickInsertSource?.name ?? "selected component"}` : `${nodeCatalog.length} available`}</span></div>
           <div className={styles.panelActions}>
             {componentDetached && <button className={styles.paletteMoveHandle} aria-label="Move components palette" title="Drag to move palette" onPointerDown={beginComponentPaletteDrag}><GripVertical size={16} /></button>}
             <button className={styles.close} title={componentDetached ? "Dock components" : "Detach components"} onClick={() => setComponentDetached((current) => !current)} aria-label={componentDetached ? "Dock components" : "Detach components"}><PanelRightClose size={14} /></button>
@@ -1528,9 +1698,53 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
           </section>
         </div>
       </aside>}
-      {panel === null && (selectedNode || selectedConnector) && inspectorOpen && <aside className={styles.inspector}><div className={styles.panelHead}><strong>{selectedConnector ? "Connection" : "Inspector"}</strong><button className={styles.close} onClick={() => setInspectorOpen(false)} aria-label="Close inspector"><X size={14} /></button></div><div className={styles.inspectorBody}>{selectedNode ? <><div className={styles.metaCard}>{categoryMeta[selectedNode.category].label} · {selectedNode.semanticType}<br />Version {diagram.version}</div><div className={styles.appearanceEditor} aria-label="Node appearance"><strong>Node style</strong><label>Preset<select aria-label="Node style preset" value={String(selectedNode.metadata.appearanceVariant ?? "card")} onChange={(event) => updateSelectedNodeAppearance({ appearanceVariant: event.target.value })}><option value="card">Card</option><option value="tinted">Tinted</option><option value="outline">Outline</option></select></label><label>Corners<select aria-label="Node corner radius" value={String(selectedNode.metadata.borderRadius ?? "16")} onChange={(event) => updateSelectedNodeAppearance({ borderRadius: event.target.value })}><option value="8">Compact</option><option value="16">Rounded</option><option value="24">Soft</option></select></label><label>Accent<input type="color" aria-label="Node accent color" value={typeof selectedNode.metadata.accentColor === "string" ? selectedNode.metadata.accentColor : categoryMeta[selectedNode.category].color} onChange={(event) => updateSelectedNodeAppearance({ accentColor: event.target.value })} /></label><label>Fill<input type="color" aria-label="Node fill color" value={typeof selectedNode.metadata.fillColor === "string" ? selectedNode.metadata.fillColor : "#ffffff"} onChange={(event) => updateSelectedNodeAppearance({ fillColor: event.target.value })} /></label><label>Depth<select aria-label="Node shadow" value={String(selectedNode.metadata.shadow ?? "soft")} onChange={(event) => updateSelectedNodeAppearance({ shadow: event.target.value })}><option value="none">Flat</option><option value="soft">Soft</option><option value="raised">Raised</option></select></label></div><label className={styles.field}><span>Name</span><InspectorTextField key={`node:${selectedNode.id}:name:${selectedNode.name}`} value={selectedNode.name} maxLength={120} multiline={false} readOnly={readOnly} onCommit={(value) => updateSelected({ name: value })} /></label><label className={styles.field}><span>Description</span><InspectorTextField key={`node:${selectedNode.id}:description:${selectedNode.description}`} value={selectedNode.description} maxLength={600} multiline={true} readOnly={readOnly} onCommit={(value) => updateSelected({ description: value })} /></label><label className={styles.field}><span>Technology</span><InspectorTextField key={`node:${selectedNode.id}:technology:${selectedNode.technology}`} value={selectedNode.technology} maxLength={120} multiline={false} readOnly={readOnly} onCommit={(value) => updateSelected({ technology: value })} placeholder="Provider-neutral" /></label><label className={styles.field}><span>Provider</span><InspectorTextField key={`node:${selectedNode.id}:provider:${selectedNode.provider}`} value={selectedNode.provider} maxLength={120} multiline={false} readOnly={readOnly} onCommit={(value) => updateSelected({ provider: value })} placeholder="Not selected" /></label><button className={styles.dangerButton} onClick={removeSelected}>Delete component</button></> : selectedConnector ? <><div className={styles.metaCard}>{selectedConnector.source} → {selectedConnector.target}<br />Version {diagram.version}</div><label className={styles.field}><span>Connection type</span><select value={selectedConnector.type} onChange={(event) => updateSelectedConnector({ type: event.target.value as Diagram["connectors"][number]["type"] })}>{["http-rest", "grpc", "websocket", "async-message", "pub-sub", "event-stream", "database-read-write", "cache", "object-transfer", "model-inference", "vector-retrieval", "tool-call", "control-plane"].map((type) => <option key={type} value={type}>{type}</option>)}</select></label><label className={styles.field}><span>Route</span><select value={selectedConnector.routing} onChange={(event) => updateSelectedConnector({ routing: event.target.value as Diagram["connectors"][number]["routing"] })}><option value="orthogonal">Orthogonal</option><option value="curved">Curved</option><option value="straight">Straight</option></select></label><label className={styles.field}><span>Line texture</span><select value={selectedConnector.style} onChange={(event) => updateSelectedConnector({ style: event.target.value as Diagram["connectors"][number]["style"] })}><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label><label className={styles.field}><span>Direction</span><select value={selectedConnector.direction} onChange={(event) => updateSelectedConnector({ direction: event.target.value as Diagram["connectors"][number]["direction"] })}><option value="unidirectional">One-way arrow</option><option value="bidirectional">Two-way arrows</option></select></label><label className={styles.field}><span>Label</span><InspectorTextField key={`flow:${selectedConnector.id}:label:${selectedConnector.label}`} value={selectedConnector.label} maxLength={120} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ label: value })} placeholder="Describe the relationship" /></label><label className={styles.field}><span>Protocol</span><InspectorTextField key={`flow:${selectedConnector.id}:protocol:${selectedConnector.protocol}`} value={selectedConnector.protocol} maxLength={80} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ protocol: value })} placeholder="HTTPS, gRPC, AMQP…" /></label><label className={styles.field}><span>Authentication</span><InspectorTextField key={`flow:${selectedConnector.id}:authentication:${selectedConnector.authentication}`} value={selectedConnector.authentication} maxLength={120} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ authentication: value })} placeholder="OAuth, mTLS, API key…" /></label><label className={styles.field}><span>Encryption</span><InspectorTextField key={`flow:${selectedConnector.id}:encryption:${selectedConnector.encryption}`} value={selectedConnector.encryption} maxLength={120} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ encryption: value })} placeholder="TLS 1.3" /></label><button className={styles.dangerButton} onClick={removeSelected}>Delete connection</button></> : null}</div></aside>}
-      {panel === "history" && <aside className={styles.sidePanel}><div className={styles.panelHead}><strong>Version history</strong><button className={styles.close} onClick={() => setPanel(null)} aria-label="Close history"><X size={14} /></button></div><div className={styles.sidePanelBody}>{loadingPanel ? <p>Loading immutable history…</p> : versions.length ? <>{versions.map((item) => { const archived = [item.ir_state, item.presentation_state, item.diagram_state].includes("archived"); return <article className={styles.finding} key={item.version}><div className={styles.findingTop}><span>Version {item.version}</span><span>IR {item.ir_version}</span></div><p>{new Date(item.created_at).toLocaleString()} · {archived ? "Archived · opens on demand" : "Available now"}</p><button className={styles.topButton} disabled={item.version === diagram.version || loadingPanel} onClick={() => void restoreVersion(item.version)}><RotateCcw size={14} />{item.version === diagram.version ? "Current version" : "Restore as new head"}</button></article>; })}</> : <p>No version history is available yet.</p>}</div></aside>}
-      {(panel === "review" || panel === "docs" || panel === "export") && <aside className={`${styles.sidePanel} ${panel === "docs" ? styles.docsPanel : ""}`}><div className={styles.panelHead}><strong>{panel === "review" ? "Architecture review" : panel === "docs" ? "Documentation" : "Export"}</strong><div className={styles.panelActions}>{panel === "docs" && <><button className={styles.close} title="Copy documentation" aria-label="Copy documentation" onClick={() => void copyDocumentation()}><Copy size={14} /></button><button className={styles.close} title="Export Markdown" aria-label="Export Markdown" onClick={() => void exportFile("markdown")}><Download size={14} /></button></>}<button className={styles.close} onClick={() => setPanel(null)} aria-label="Close"><X size={14} /></button></div></div><div className={styles.sidePanelBody}>{loadingPanel ? <p>Preparing version {diagram.version}…</p> : panel === "review" ? <><p>Advisory findings for version {diagram.version}. Validate recommendations with your engineering and security teams.</p>{reviews.length ? reviews.map((finding) => <article className={styles.finding} key={finding.id}><div className={`${styles.findingTop} ${styles[`severity_${finding.severity}`]}`}><span>{finding.lens}</span><span>{finding.severity}</span></div><p>{finding.rationale}</p><strong>{finding.recommendation}</strong></article>) : <p>No review has been run for this version.</p>}</> : panel === "docs" ? <article className={styles.docs}>{docs ? <><div className={styles.docsMeta}>Version {diagram.version} · {diagram.nodes.length} components · {diagram.connectors.length} connectors</div>{documentBlocks(docs)}</> : <p>Generate documentation to create a version-bound implementation brief.</p>}</article> : <><p>Guest exports contain only the diagram model and visible content.</p>{(["png", "svg", "json", "mermaid", "markdown"] as const).map((format) => <button className={styles.componentItem} key={format} onClick={() => exportFile(format)}><span className={styles.componentCode} style={{ "--item-color": "var(--text-secondary)" } as React.CSSProperties}>{format.slice(0, 3).toUpperCase()}</span><span className={styles.componentText}><strong>{format.toUpperCase()}</strong><span>{format === "png" || format === "svg" ? "Current canvas view" : "Validated semantic model"}</span></span><Download size={14} /></button>)}</>}</div></aside>}
+      {showInspector && <aside className={styles.inspector} aria-label="Inspector"><div className={styles.panelHead}><div><strong>{selectedConnector ? "Connection" : "Inspector"}</strong><span>{selectedConnector ? "Flow properties" : selectedNode?.name}</span></div><button className={styles.close} onClick={() => setInspectorOpen(false)} aria-label="Close inspector"><X size={14} /></button></div><div className={styles.inspectorBody}>{selectedNode ? <><div className={styles.metaCard}>{categoryMeta[selectedNode.category].label} · {selectedNode.semanticType}<br />Version {diagram.version}</div><label className={styles.field}><span>Name</span><InspectorTextField key={`node:${selectedNode.id}:name:${selectedNode.name}`} value={selectedNode.name} maxLength={120} multiline={false} readOnly={readOnly} onCommit={(value) => updateSelected({ name: value })} /></label><label className={styles.field}><span>Description</span><InspectorTextField key={`node:${selectedNode.id}:description:${selectedNode.description}`} value={selectedNode.description} maxLength={600} multiline={true} readOnly={readOnly} onCommit={(value) => updateSelected({ description: value })} /></label><label className={styles.field}><span>Technology</span><InspectorTextField key={`node:${selectedNode.id}:technology:${selectedNode.technology}`} value={selectedNode.technology} maxLength={120} multiline={false} readOnly={readOnly} onCommit={(value) => updateSelected({ technology: value })} placeholder="Provider-neutral" /></label><label className={styles.field}><span>Provider</span><InspectorTextField key={`node:${selectedNode.id}:provider:${selectedNode.provider}`} value={selectedNode.provider} maxLength={120} multiline={false} readOnly={readOnly} onCommit={(value) => updateSelected({ provider: value })} placeholder="Not selected" /></label><div className={styles.appearanceEditor} aria-label="Node appearance"><strong>Appearance</strong><label>Preset<select aria-label="Node style preset" value={String(selectedNode.metadata.appearanceVariant ?? "card")} onChange={(event) => updateSelectedNodeAppearance({ appearanceVariant: event.target.value })}><option value="card">Card</option><option value="tinted">Tinted</option><option value="outline">Outline</option></select></label><label>Corners<select aria-label="Node corner radius" value={String(selectedNode.metadata.borderRadius ?? "16")} onChange={(event) => updateSelectedNodeAppearance({ borderRadius: event.target.value })}><option value="8">Compact</option><option value="16">Rounded</option><option value="24">Soft</option></select></label><label>Accent<input type="color" aria-label="Node accent color" value={typeof selectedNode.metadata.accentColor === "string" ? selectedNode.metadata.accentColor : categoryMeta[selectedNode.category].color} onChange={(event) => updateSelectedNodeAppearance({ accentColor: event.target.value })} /></label><label>Fill<input type="color" aria-label="Node fill color" value={typeof selectedNode.metadata.fillColor === "string" ? selectedNode.metadata.fillColor : "#ffffff"} onChange={(event) => updateSelectedNodeAppearance({ fillColor: event.target.value })} /></label><label>Depth<select aria-label="Node shadow" value={String(selectedNode.metadata.shadow ?? "soft")} onChange={(event) => updateSelectedNodeAppearance({ shadow: event.target.value })}><option value="none">Flat</option><option value="soft">Soft</option><option value="raised">Raised</option></select></label></div><button className={styles.dangerButton} onClick={removeSelected}>Delete component</button></> : selectedConnector ? <><div className={styles.metaCard}>{diagram.nodes.find((node) => node.id === selectedConnector.source)?.name ?? "Source"} → {diagram.nodes.find((node) => node.id === selectedConnector.target)?.name ?? "Target"}<br />Version {diagram.version}</div><label className={styles.field}><span>Connection type</span><select value={selectedConnector.type} onChange={(event) => updateSelectedConnector({ type: event.target.value as Diagram["connectors"][number]["type"] })}>{["http-rest", "grpc", "websocket", "async-message", "pub-sub", "event-stream", "database-read-write", "cache", "object-transfer", "model-inference", "vector-retrieval", "tool-call", "control-plane"].map((type) => <option key={type} value={type}>{type}</option>)}</select></label><label className={styles.field}><span>Route</span><select value={selectedConnector.routing} onChange={(event) => updateSelectedConnector({ routing: event.target.value as Diagram["connectors"][number]["routing"] })}><option value="orthogonal">Orthogonal</option><option value="curved">Curved</option><option value="straight">Straight</option></select></label><label className={styles.field}><span>Line texture</span><select value={selectedConnector.style} onChange={(event) => updateSelectedConnector({ style: event.target.value as Diagram["connectors"][number]["style"] })}><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label><label className={styles.field}><span>Direction</span><select value={selectedConnector.direction} onChange={(event) => updateSelectedConnector({ direction: event.target.value as Diagram["connectors"][number]["direction"] })}><option value="unidirectional">One-way arrow</option><option value="bidirectional">Two-way arrows</option></select></label><label className={styles.field}><span>Label</span><InspectorTextField key={`flow:${selectedConnector.id}:label:${selectedConnector.label}`} value={selectedConnector.label} maxLength={120} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ label: value })} placeholder="Describe the relationship" /></label><label className={styles.field}><span>Protocol</span><InspectorTextField key={`flow:${selectedConnector.id}:protocol:${selectedConnector.protocol}`} value={selectedConnector.protocol} maxLength={80} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ protocol: value })} placeholder="HTTPS, gRPC, AMQP…" /></label><label className={styles.field}><span>Authentication</span><InspectorTextField key={`flow:${selectedConnector.id}:authentication:${selectedConnector.authentication}`} value={selectedConnector.authentication} maxLength={120} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ authentication: value })} placeholder="OAuth, mTLS, API key…" /></label><label className={styles.field}><span>Encryption</span><InspectorTextField key={`flow:${selectedConnector.id}:encryption:${selectedConnector.encryption}`} value={selectedConnector.encryption} maxLength={120} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ encryption: value })} placeholder="TLS 1.3" /></label><button className={styles.dangerButton} onClick={removeSelected}>Delete connection</button></> : null}</div></aside>}
+      {previewOpen && <FlowPreviewPanel
+        diagram={diagram}
+        summary={initialIR?.intent.summary === "Preserve the behavior represented by this architecture diagram." ? undefined : initialIR?.intent.summary}
+        templateId={irBase.current.provenance.templateId}
+        floating={previewFloating}
+        wholeDiagram={previewWhole}
+        onToggleDock={() => setPreviewFloating((current) => !current)}
+        onToggleFraming={() => setPreviewWhole((current) => !current)}
+        onStep={setPreviewStep}
+        onClose={closeFlowPreview}
+      />}
+      {panel === "history" && <aside className={styles.sidePanel} aria-label="Version history"><div className={styles.panelHead}><strong>Version history</strong><button className={styles.close} onClick={() => setPanel(null)} aria-label="Close history"><X size={14} /></button></div><div className={styles.sidePanelBody}>{loadingPanel ? <p>Loading immutable history…</p> : versions.length ? <>{versions.map((item) => { const archived = [item.ir_state, item.presentation_state, item.diagram_state].includes("archived"); return <article className={styles.finding} key={item.version}><div className={styles.findingTop}><span>Version {item.version}</span><span>IR {item.ir_version}</span></div><p>{new Date(item.created_at).toLocaleString()} · {archived ? "Archived · opens on demand" : "Available now"}</p><button className={styles.topButton} disabled={item.version === diagram.version || loadingPanel} onClick={() => void restoreVersion(item.version)}><RotateCcw size={14} />{item.version === diagram.version ? "Current version" : "Restore as new head"}</button></article>; })}</> : <p>No version history is available yet.</p>}</div></aside>}
+      {(panel === "review" || panel === "export") && <aside className={styles.sidePanel} aria-label={panel === "review" ? "Architecture review" : "Handoff to coding agent"}>
+        <div className={styles.panelHead}>
+          <div><strong>{panel === "review" ? "Architecture review" : "Handoff to coding agent"}</strong><span>Architecture v{diagram.version}</span></div>
+          <button className={styles.close} onClick={() => setPanel(null)} aria-label="Close panel"><X size={16} /></button>
+        </div>
+        <div className={styles.sidePanelBody}>
+          {panel === "review" ? loadingPanel ? <p role="status">Reviewing architecture…</p> : <>
+            <p className={styles.panelIntro}>Check the findings and decide which changes to apply.</p>
+            {reviews.length ? reviews.map((finding) => <article className={styles.finding} key={finding.id}>
+              <div className={`${styles.findingTop} ${styles[`severity_${finding.severity}`]}`}><span>{finding.lens}</span><span>{finding.severity}</span></div>
+              <strong>{finding.recommendation}</strong><p>{finding.rationale}</p>
+            </article>) : <p className={styles.panelEmpty}>No findings to show for this version.</p>}
+          </> : <>
+            <AgentConnection diagramId={diagram.id} version={diagram.version} getSnapshot={() => ({
+              brief: formatArchitectureBrief(),
+              architecture: JSON.stringify(architectureIRFromDiagram(diagram, irBase.current), null, 2),
+              notes: docs,
+            })} />
+            <section className={styles.handoffIntro}>
+              <h3>Implementation brief</h3>
+              <p>Give your coding agent the current architecture, decisions, and open questions.</p>
+              <div className={styles.handoffActions}>
+                <button className={styles.handoffPrimary} onClick={copyAgentHandoff}><Copy size={15} /> Copy starter prompt</button>
+                <button className={styles.topButton} onClick={() => void exportFile("markdown")}><Download size={15} /> Download brief</button>
+              </div>
+            </section>
+            <h3>Diagram exports</h3>
+            {(["png", "svg", "json", "mermaid"] as const).map((format) => <button className={styles.componentItem} key={format} onClick={() => void exportFile(format)}>
+              <span className={styles.componentCode} style={{ "--item-color": "var(--text-secondary)" } as React.CSSProperties}>{format.slice(0, 3).toUpperCase()}</span>
+              <span className={styles.componentText}><strong>{format.toUpperCase()}</strong><span>{format === "png" || format === "svg" ? "Current canvas view" : "Validated semantic model"}</span></span><Download size={14} />
+            </button>)}
+          </>}
+        </div>
+      </aside>}
       {panel === "docs" && <aside className={`${styles.documentWorkspace} ${documentView === "document" ? styles.documentFocus : ""}`} aria-label="Documentation workspace">
         <div className={styles.panelHead}>
           <div><strong>Documentation</strong><span className={styles.documentStatus}>{persisted ? `Document v${documentVersion} · ${documentCloudState === "saved" ? "saved" : documentCloudState}` : "Local draft"} · architecture v{diagram.version}</span></div>
@@ -1538,7 +1752,7 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
             {!readOnly && <button className={styles.close} title="Generate a document from the canvas" aria-label="Generate document" onClick={() => void generateDocs()} disabled={loadingPanel}><Sparkles size={14} /></button>}
             {!readOnly && persisted && <button className={styles.close} title="Save document" data-tooltip="Save a new immutable document version" aria-label="Save document" onClick={() => void saveDocument()} disabled={documentCloudState === "saving" || cloudSave.state !== "saved"}><Save size={14} /></button>}
             <button className={styles.close} title="Copy documentation" data-tooltip="Copy document as Markdown" aria-label="Copy documentation" onClick={() => void copyDocumentation()}><Copy size={14} /></button>
-            <button className={styles.close} title="Export Markdown" data-tooltip="Download document as Markdown" aria-label="Export Markdown" onClick={() => void exportFile("markdown")}><Download size={14} /></button>
+            <button className={styles.close} title="Export Markdown" data-tooltip="Download document as Markdown" aria-label="Export Markdown" onClick={() => downloadText(docs || formatArchitectureBrief(), safeFilename(diagram.title, "md"), "text/markdown")}><Download size={14} /></button>
             <button className={styles.close} title="Close documentation" data-tooltip="Close documentation" aria-label="Close documentation" onClick={() => setPanel(null)}><X size={14} /></button>
           </div>
         </div>
@@ -1580,7 +1794,9 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
         </div>
         {!readOnly && <div className={styles.documentAiBar}><Sparkles size={14} /><input aria-label="AI document prompt" title="Describe the documentation section to draft" value={documentPrompt} onChange={(event) => setDocumentPrompt(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void draftDocumentationFromCanvas(); }} placeholder="Draft an implementation note from this canvas…" /><button data-tooltip="Draft from the current diagram" aria-label="Draft documentation from canvas" onClick={() => void draftDocumentationFromCanvas()} disabled={loadingPanel}>Draft</button></div>}
       </aside>}
-      {message && <button className={styles.assumptions} onClick={() => setMessage("")} role="status">{message}</button>}
+      {tool === "sticky-note"
+        ? <div className={`${styles.assumptions} ${styles.stickyPlacementStatus}`} role="status">Choose where to place the sticky note.</div>
+        : message && <button className={styles.assumptions} onClick={() => setMessage("")} role="status">{message}</button>}
     </main>
     {showSaveGate && <div className={styles.modalBackdrop} role="dialog" aria-modal="true" aria-labelledby="save-title"><div className={styles.modal}><LockKeyhole size={22} /><h2 id="save-title">Save your architecture</h2><p>Create a free workspace to preserve this diagram, its documentation and AI review. Your local draft remains intact if you cancel.</p><div className={styles.modalActions}><Button variant="tertiary" onClick={() => setShowSaveGate(false)}>Keep working locally</Button><ButtonLink href={`/sign-in?next=${encodeURIComponent(`/draft/${diagram.id}?migrate=1`)}`}>Continue to sign in</ButtonLink></div></div></div>}
     {changePlan && <div className={styles.modalBackdrop} role="dialog" aria-modal="true" aria-labelledby="change-title"><div className={styles.modal}><Bot size={22} /><h2 id="change-title">Preview architecture change</h2><p>Nothing changes until you apply this preview. Applying creates one undoable transaction.</p><div className={styles.diff}><div className={styles.diffRow}><span>Components added</span><strong>+{changePlan.addedNodes.length}</strong></div><div className={styles.diffRow}><span>Components changed</span><strong>{changePlan.changedNodes.length}</strong></div><div className={styles.diffRow}><span>Components removed</span><strong>-{changePlan.removedNodeIds.length}</strong></div></div>{changePlan.warnings.map((warning) => <p key={warning}>{warning}</p>)}<div className={styles.modalActions}><Button variant="tertiary" onClick={() => setChangePlan(null)}>Cancel</Button><Button onClick={applyChangePlan}>Apply change</Button></div></div></div>}

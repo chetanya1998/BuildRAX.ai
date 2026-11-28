@@ -21,6 +21,7 @@ import { smoothFreehandPath } from "./freehand-buffer";
 
 export function PrimitiveNode({ data, selected }: NodeProps<PrimitiveFlowNode>) {
   const item = data.primitive;
+  const isNote = item.kind === "sticky-note";
   const textInputRef = useRef<HTMLTextAreaElement>(null);
   const arrowStyle = item.style.arrowStyle ?? "end";
   const arrowTexture = item.style.arrowTexture ?? "solid";
@@ -39,12 +40,51 @@ export function PrimitiveNode({ data, selected }: NodeProps<PrimitiveFlowNode>) 
     } catch { return []; }
   })() : [];
   useEffect(() => {
-    if (item.kind !== "text" || !data.isEditing) return;
+    if ((!isNote && item.kind !== "text") || !data.isEditing) return;
     const frame = window.requestAnimationFrame(() => textInputRef.current?.focus());
     return () => window.cancelAnimationFrame(frame);
-  }, [data.isEditing, item.kind]);
+  }, [data.isEditing, isNote, item.kind]);
+
+  let content;
+  if (item.kind === "freehand") {
+    content = <svg className={styles.freehandSvg} viewBox={`0 0 ${item.dimensions.width} ${item.dimensions.height}`} aria-label="Freehand drawing"><path d={smoothFreehandPath(points)} /></svg>;
+  } else if (isNote && !data.isEditing) {
+    content = <span className={styles.noteContent} title={item.text}>{item.text || "Double-click to write…"}</span>;
+  } else if (item.kind === "text" || isNote) {
+    content = <textarea
+      ref={textInputRef}
+      readOnly={!data.isEditing}
+      className={`${styles.primitiveTextInput} nodrag nopan ${data.isEditing ? styles.primitiveTextEditing : ""}`}
+      style={isNote ? undefined : textStyle}
+      value={item.text}
+      maxLength={1000}
+      placeholder={isNote ? "Write a note…" : "Type here…"}
+      aria-label={isNote ? "Sticky note text" : "Text label"}
+      onClick={data.onTextEditActivate}
+      onFocus={data.onTextEditStart}
+      onChange={(event) => data.onTextChange?.(event.target.value)}
+      onBlur={data.onTextEditEnd}
+      onMouseDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        const save = event.key === "Enter" && (isNote ? event.metaKey || event.ctrlKey : !event.shiftKey);
+        if (event.key === "Escape" || save) {
+          event.preventDefault();
+          if (!save) data.onTextEditCancel?.();
+          event.currentTarget.blur();
+        }
+      }}
+    />;
+  } else if (item.kind === "image") {
+    content = <img className={styles.primitiveImage} src={privateAssetRenderUrl(item.style.src ?? "")} alt={item.text || "Canvas image"} draggable={false} />;
+  } else if (item.kind === "arrow" && arrowStyle === "both") {
+    content = <span className={styles.primitive_arrowBothStart} aria-hidden="true" />;
+  } else {
+    content = <span>{item.text}</span>;
+  }
+
   return <div className={`${styles.primitive} ${styles[`primitive_${item.kind}`]} ${item.kind === "arrow" && arrowStyle !== "end" ? styles[`primitive_arrow${arrowStyle[0].toUpperCase()}${arrowStyle.slice(1)}`] : ""} ${item.kind === "arrow" && arrowTexture !== "solid" ? styles[`primitive_arrow${arrowTexture[0].toUpperCase()}${arrowTexture.slice(1)}`] : ""} ${selected ? styles.primitiveSelected : ""}`}>
-    <NodeResizer isVisible={selected && !["freehand"].includes(item.kind) && !(item.kind === "text" && data.isEditing)} minWidth={item.kind === "line" || item.kind === "arrow" ? 80 : 40} minHeight={item.kind === "line" || item.kind === "arrow" ? 20 : 28} color="var(--accent)" onResizeEnd={(_, size) => data.onResize?.(size.width, size.height)} />
-    {item.kind === "freehand" ? <svg className={styles.freehandSvg} viewBox={`0 0 ${item.dimensions.width} ${item.dimensions.height}`} aria-label="Freehand drawing"><path d={smoothFreehandPath(points)} /></svg> : item.kind === "text" ? <textarea ref={textInputRef} readOnly={!data.isEditing} className={`${styles.primitiveTextInput} nodrag nopan ${data.isEditing ? styles.primitiveTextEditing : ""}`} style={textStyle} value={item.text} placeholder="Type here…" aria-label="Text label" onClick={data.onTextEditActivate} onFocus={data.onTextEditStart} onChange={(event) => data.onTextChange?.(event.target.value)} onBlur={data.onTextEditEnd} onMouseDown={(event) => event.stopPropagation()} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); data.onTextEditCancel?.(); event.currentTarget.blur(); } if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur(); } }} /> : item.kind === "image" ? <img className={styles.primitiveImage} src={privateAssetRenderUrl(item.style.src ?? "")} alt={item.text || "Canvas image"} draggable={false} /> : item.kind === "arrow" && arrowStyle === "both" ? <span className={styles.primitive_arrowBothStart} aria-hidden="true" /> : <span>{item.text}</span>}
+    <NodeResizer isVisible={selected && item.kind !== "freehand" && !data.isEditing} minWidth={isNote ? 125 : item.kind === "line" || item.kind === "arrow" ? 80 : 40} minHeight={isNote ? 88 : item.kind === "line" || item.kind === "arrow" ? 20 : 28} color="var(--accent)" onResizeEnd={(_, size) => data.onResize?.(size.width, size.height)} />
+    {content}
   </div>;
 }

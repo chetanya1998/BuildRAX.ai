@@ -1,18 +1,19 @@
 import { expect, test } from "@playwright/test";
-import { generateInspectAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
+import { generateAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
 
 test("a 3,000-character description and structured context create a recoverable draft", async ({ page }) => {
   const description = `Build a provider-neutral service. ${"Accept authenticated work, retain audit evidence, and process requests reliably. ".repeat(40)}`.slice(0, 3000).padEnd(3000, "x");
   await installGenerationJobFixture(page);
   await page.goto("/start");
   await page.getByLabel("Architecture prompt").fill(description);
+  await page.getByText("Add constraints", { exact: false }).click();
   await page.getByLabel("Product type").fill("Work processing service");
   await page.getByLabel("Preferred stack").fill("Next.js, PostgreSQL, Redis");
   await page.getByLabel("Cloud provider").selectOption("Provider-neutral");
   await page.getByLabel("Expected scale").selectOption("large");
   await page.getByLabel("Tenancy").selectOption("single-tenant");
   await page.getByLabel("Data sensitivity").selectOption("internal");
-  await generateInspectAndOpen(page);
+  await generateAndOpen(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await expect(page.getByLabel("Browser recovery status")).toHaveText("Saved locally");
 
@@ -64,6 +65,7 @@ test("a stage-specific generation error preserves every entered field", async ({
   await page.goto("/start");
   const description = "Build an internal order-processing service with auditable retries.";
   await page.getByLabel("Architecture prompt").fill(description);
+  await page.getByText("Add constraints", { exact: false }).click();
   await page.getByLabel("Product type").fill("Order service");
   await page.getByLabel("Preferred stack").fill("TypeScript, PostgreSQL");
   await page.getByLabel("Cloud provider").selectOption("AWS");

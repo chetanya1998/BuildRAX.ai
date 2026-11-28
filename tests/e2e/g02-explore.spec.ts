@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openCanvasMenu } from "./canvas-actions";
 
 for (const theme of ["light", "dark"]) test(`Explore is read-only and searchable in ${theme}`, async ({ page }, testInfo) => {
   await page.addInitScript((value) => localStorage.setItem("buildrax-theme", value), theme);
@@ -9,10 +10,11 @@ for (const theme of ["light", "dark"]) test(`Explore is read-only and searchable
   const count = await page.locator(".react-flow__node-semantic").count();
   const calls: string[] = [];
   page.on("request", (request) => { if (request.url().includes("/api/v1/ai/") || request.url().includes("/generation-jobs")) calls.push(request.url()); });
-  await page.getByRole("button", { name: "Explore architecture", exact: true }).click();
+  await (await openCanvasMenu(page, "View")).getByRole("button", { name: "Explore architecture", exact: true }).click();
   await expect(page.getByRole("complementary", { name: "Explore architecture" })).toBeVisible();
   await expect(page.getByLabel("Diagram title")).toHaveAttribute("readonly", "");
-  await expect(page.getByRole("button", { name: "Auto layout", exact: true })).toHaveCount(0);
+  await expect((await openCanvasMenu(page, "Tools")).getByRole("button", { name: "Auto layout", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Open AI architecture change" })).toHaveCount(0);
   await page.getByLabel("Search architecture").fill("saas-service");
   await page.getByRole("button", { name: "component Tenant service", exact: true }).click();
@@ -26,8 +28,9 @@ for (const theme of ["light", "dark"]) test(`Explore is read-only and searchable
   await expect(page.locator(".react-flow__node-semantic")).toHaveCount(count);
   await page.getByRole("button", { name: "Highlight downstream" }).click();
   await page.getByRole("button", { name: "Reset focus" }).click();
-  await page.getByRole("button", { name: "Exit Explore" }).click();
-  await page.getByRole("button", { name: "Auto layout", exact: true }).waitFor();
+  await (await openCanvasMenu(page, "View")).getByRole("button", { name: "Exit Explore", exact: true }).click();
+  await expect((await openCanvasMenu(page, "Tools")).getByRole("button", { name: "Auto layout", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.locator("body").click({ position: { x: 5, y: 60 } });
   await page.keyboard.press("ControlOrMeta+k");
   await expect(page.getByLabel("Search architecture")).toBeFocused();

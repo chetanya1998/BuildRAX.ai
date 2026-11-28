@@ -1,4 +1,4 @@
-export type CanvasTool = "select" | "pan" | "connect" | "rectangle" | "circle" | "diamond" | "frame" | "line" | "arrow" | "text" | "freehand" | "eraser";
+export type CanvasTool = "select" | "pan" | "connect" | "rectangle" | "circle" | "diamond" | "frame" | "line" | "arrow" | "text" | "freehand" | "eraser" | "sticky-note";
 export type PrimitiveTool = Exclude<CanvasTool, "select" | "pan" | "connect" | "eraser" | "circle"> | "ellipse" | "image";
 export type CanvasPoint = { x: number; y: number };
 export type DrawDraft = { kind: PrimitiveTool; start: CanvasPoint; current: CanvasPoint; points: CanvasPoint[]; lockAspect?: boolean; style?: Record<string, string> };
@@ -105,6 +105,7 @@ export function interactionHint(state: CanvasInteractionState, componentName?: s
     case "connect": return "Choose a source component, then choose a highlighted compatible target. Escape cancels.";
     case "eraser": return "Click an object to remove it. Escape returns to selection.";
     case "freehand": return "Drag to draw freehand ink. Escape returns to selection.";
+    case "sticky-note": return "Click the canvas to place a sticky note. Escape cancels.";
     case "text": return "Drag or click to place text. Escape returns to selection.";
     case "line": return "Drag to place a line or connect compatible components.";
     case "arrow": return "Drag to place an arrow or connect compatible components.";

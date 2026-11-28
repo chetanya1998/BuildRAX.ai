@@ -11,7 +11,15 @@ export function assertRateLimit(request: Request, scope: string, limit = 5, wind
   const guest = request.headers.get("x-buildrax-anonymous-session") || "anonymous";
   const secret = process.env.RATE_LIMIT_HMAC_SECRET || "local-development-only";
   const key = createHmac("sha256", secret).update(`${scope}:${forwarded}:${guest}`).digest("hex");
+  assertLocalBucket(key, limit, windowMs);
+}
+
+function assertLocalBucket(key: string, limit: number, windowMs: number) {
   const now = Date.now();
+  if (buckets.size >= 5_000) {
+    for (const [id, bucket] of buckets) if (bucket.resetAt <= now) buckets.delete(id);
+    if (!buckets.has(key) && buckets.size >= 5_000) throw new HttpError(429, "Rate limit reached. Try again later.");
+  }
   const bucket = buckets.get(key);
   if (!bucket || bucket.resetAt <= now) {
     buckets.set(key, { count: 1, resetAt: now + windowMs });
@@ -58,6 +66,18 @@ export async function assertSharedRateLimit(request: Request, scope: string, opt
     });
   }
 
+  return { identity, ...await consumeScopes(scopes, windowSeconds, costUnits) };
+}
+
+export async function assertSharedRateScopes(scopes: string[], options: SharedRateLimitOptions = {}) {
+  const requestLimit = boundedInteger(options.limit ?? 5, 5, 1, 100_000);
+  const windowSeconds = boundedInteger(options.windowSeconds ?? 600, 600, 1, 86_400);
+  const costUnits = boundedInteger(options.costUnits ?? 0, 0, 0, 1_000_000);
+  const costLimit = boundedInteger(options.costLimit ?? 100, 100, costUnits, 1_000_000_000);
+  return consumeScopes(scopes.map((scope) => ({ scope, requestLimit, costLimit })), windowSeconds, costUnits);
+}
+
+async function consumeScopes(scopes: Array<{ scope: string; requestLimit: number; costLimit: number }>, windowSeconds: number, costUnits: number) {
   const admin = createSupabaseAdminClient();
   if (admin) {
     const { data, error } = await admin.rpc("consume_shared_rate_limits", {
@@ -72,7 +92,7 @@ export async function assertSharedRateLimit(request: Request, scope: string, opt
           "retry-after": String(admission.retry_after_seconds),
         });
       }
-      return { identity, remaining: admission.remaining, retryAfterSeconds: admission.retry_after_seconds };
+      return { remaining: admission.remaining, retryAfterSeconds: admission.retry_after_seconds };
     }
     if (process.env.NODE_ENV === "production") {
       throw new HttpError(503, "Shared request protection is temporarily unavailable.", { "retry-after": "30" });
@@ -83,9 +103,6 @@ export async function assertSharedRateLimit(request: Request, scope: string, opt
 
   // Local development and tests retain a bounded fallback. Production never
   // silently degrades from shared storage to process-local counters.
-  const synthetic = new Request(request.url, {
-    headers: { "x-forwarded-for": identity.subjectKey, "x-buildrax-anonymous-session": identity.subjectKey },
-  });
-  assertRateLimit(synthetic, scope, limit, windowSeconds * 1_000);
-  return { identity, remaining: Math.max(0, limit - 1), retryAfterSeconds: windowSeconds };
+  for (const { scope, requestLimit } of scopes) assertLocalBucket(scope, requestLimit, windowSeconds * 1_000);
+  return { remaining: Math.max(0, Math.min(...scopes.map((item) => item.requestLimit)) - 1), retryAfterSeconds: windowSeconds };
 }

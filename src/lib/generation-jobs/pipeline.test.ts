@@ -90,7 +90,7 @@ describe("resumable generation pipeline", () => {
 
     await expect(processGenerationJob({ jobId, subjectKey })).rejects.toThrow("OPENAI_API_KEY");
 
-    expect(store.leaseGenerationJob).toHaveBeenCalledWith(expect.objectContaining({ provider: "openai" }));
+    expect(store.leaseGenerationJob).toHaveBeenCalledWith(expect.objectContaining({ provider: "deterministic" }));
     expect(store.failGenerationJob).toHaveBeenCalledWith(expect.objectContaining({ jobId, runVersion: 1, errorClass: "configuration" }));
   });
 
