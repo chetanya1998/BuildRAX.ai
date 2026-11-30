@@ -2,7 +2,7 @@ import type { ArchitectureNode, Connector, Diagram } from "./schema";
 import type { StudyFeature } from "@/lib/case-studies/model";
 
 type Arc = { from: ArchitectureNode; to: ArchitectureNode; connector: Connector; reverse: boolean };
-export type FlowPreviewStep = { to: ArchitectureNode; arc?: Arc; revisit?: boolean; purpose?: string };
+export type FlowPreviewStep = { to: ArchitectureNode; arc?: Arc; revisit?: boolean; purpose?: string; sample?: { explanation: string; input: string; output: string } };
 
 const exchange: Record<Connector["type"], {
   explain: (from: string, to: string) => string;
@@ -76,7 +76,8 @@ const exchange: Record<Connector["type"], {
   },
 };
 
-export function describeExchange({ arc, to, purpose }: FlowPreviewStep) {
+export function describeExchange({ arc, to, purpose, sample }: FlowPreviewStep) {
+  if (sample) return { ...sample, purpose: "" };
   if (!arc) return null;
   const { explain, input, output } = exchange[arc.connector.type];
   const { label, type, protocol } = arc.connector;

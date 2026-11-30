@@ -9,6 +9,7 @@ import {
   ReactFlowProvider,
   SelectionMode,
   applyNodeChanges,
+  getViewportForBounds,
   type Connection,
   type Edge,
   type NodeChange,
@@ -41,7 +42,7 @@ import {
   List,
   ListOrdered,
   LockKeyhole,
-  Map,
+  Map as MapIcon,
   Minus,
   MousePointer2,
   PanelRightClose,
@@ -52,7 +53,6 @@ import {
   RotateCcw,
   Save,
   Search,
-  Send,
   Share2,
   ShieldCheck,
   SlidersHorizontal,
@@ -73,6 +73,10 @@ import { FreehandPreview, type FreehandPreviewHandle } from "./freehand-preview"
 import { ScenarioPanel, type ScenarioFrame } from "./scenario-panel";
 import { seedPatternScenarios } from "@/lib/architecture-ir/scenarios";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
+import { componentEvidence, componentNotes, isReferenceDesign, referenceView, viewNames, type ReferenceView, type ReferenceViews } from "@/lib/reference-design/architecture";
+import { ComponentEvidence } from "./component-evidence";
+import { arrangeConnectorLabels, ConnectorLabels } from "./connector-labels";
 import { Brand } from "@/components/ui/brand";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -102,11 +106,20 @@ import styles from "./editor.module.css";
 import { InspectorTextField } from "./inspector-text-field";
 import { ExplorePanel } from "./explore-panel";
 import { emptyExploreFocus, type ExploreFocus } from "@/lib/architecture-ir/explore";
+import { captureProductEvent } from "@/lib/analytics/product";
+import { insertPattern, insertTemplateGraph } from "@/lib/system-design/artifact";
+import type { ProjectReference } from "@/lib/reference-design/library";
+import { CanvasProjects } from "./canvas-projects";
+import { CanvasAI, type ChatTurn } from "./canvas-ai";
+import { useAccountUsage } from "@/components/ui/account-usage";
+import { applyArchitectureChange } from "@/lib/domain/change-plan";
+import type { DesignPattern } from "@/lib/system-design/model";
 
 const FlowPreviewPanel = dynamic(() => import("./flow-preview-panel").then((module) => module.FlowPreviewPanel), { ssr: false });
+const PatternInsertPanel = dynamic(() => import("./pattern-insert-panel").then((module) => module.PatternInsertPanel), { ssr: false });
 
 type EditorNode = SemanticFlowNode | PrimitiveFlowNode;
-type Panel = "components" | "review" | "docs" | "export" | "history" | "preview" | null;
+type Panel = "components" | "patterns" | "review" | "docs" | "export" | "history" | "preview" | null;
 type VersionSummary = {
   version: number;
   ir_version: number;
@@ -245,7 +258,7 @@ function flowEdges(diagram: Diagram, selectedId: string | null, connectionPrevie
     target: connector.target,
     sourceHandle: connector.sourcePort,
     targetHandle: connector.targetPort,
-    label: connector.label || connector.type,
+    ariaLabel: connector.label || connector.type,
     type: connector.routing === "straight" ? "straight" : connector.routing === "curved" ? "default" : "smoothstep",
     animated: connector.type === "event-stream",
     selected: connector.id === selectedId,
@@ -347,11 +360,20 @@ function documentBlocks(markdown: string, diagram?: Diagram, onFocusNode: (id: s
 type ProjectOption = { id: string; name: string };
 type DocumentSource = "user-edit" | "ai-generated" | "guest-migration" | "legacy";
 type DocumentCloudState = "saved" | "pending" | "saving" | "conflict" | "error";
-type EditorProps = { initialDiagram: Diagram; initialIR?: ArchitectureIR; initialTraceability?: TraceabilityBundle; initialIrVersion?: number; initialDocument?: string; initialDocumentVersion?: number; initialDocumentSource?: DocumentSource; readOnly?: boolean; persisted?: boolean; projectId?: string; projectOptions?: ProjectOption[]; recoveryScope?: RecoveryScope; initialRecovery?: RecoveryRecord; recoveredUnsynced?: boolean; startPreview?: boolean };
+type EditorProps = { initialDiagram: Diagram; initialIR?: ArchitectureIR; initialTraceability?: TraceabilityBundle; initialIrVersion?: number; initialDocument?: string; initialDocumentVersion?: number; initialDocumentSource?: DocumentSource; readOnly?: boolean; persisted?: boolean; projectId?: string; projectOptions?: ProjectOption[]; recoveryScope?: RecoveryScope; initialRecovery?: RecoveryRecord; recoveredUnsynced?: boolean; startPreview?: boolean; referenceViews?: ReferenceViews; pendingReference?: ProjectReference };
 
-function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceability, initialIrVersion = 0, initialDocument = "", initialDocumentVersion = 0, initialDocumentSource = "legacy", readOnly: accessReadOnly = false, persisted = false, projectId, projectOptions = [], initialRecovery, recoveredUnsynced = false, startPreview = false }: EditorProps) {
+function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceability, initialIrVersion = 0, initialDocument = "", initialDocumentVersion = 0, initialDocumentSource = "legacy", readOnly: accessReadOnly = false, persisted = false, projectId, projectOptions = [], initialRecovery, recoveredUnsynced = false, startPreview = false, referenceViews, pendingReference }: EditorProps) {
+  const router = useRouter();
+  const [switchingReference, setSwitchingReference] = useState<ReferenceView>();
+  const [projectsOpen, setProjectsOpen] = useState(false);
+  const [dismissedClone, setDismissedClone] = useState<string>();
+  const [cloneError, setCloneError] = useState("");
+  const [referenceError, setReferenceError] = useState("");
   const [panel, setPanel] = useState<Panel>(startPreview && initialDiagram.nodes.length ? "preview" : null);
   const [previewStep, setPreviewStep] = useState<FlowPreviewStep | null>(null);
+  const [previewSpeed, setPreviewSpeed] = useState(1);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const previewMaskId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [previewFloating, setPreviewFloating] = useState(false);
   const [previewWhole, setPreviewWhole] = useState(false);
   const previewCamera = useRef<object | null>(null);
@@ -394,6 +416,11 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
   const [changePlan, setChangePlan] = useState<ChangePlan | null>(null);
   const [message, setMessage] = useState("");
   const [aiExpanded, setAiExpanded] = useState(false);
+  const [chatTurns, setChatTurns] = useState<ChatTurn[]>([]);
+  const [chatBusy, setChatBusy] = useState(false);
+  const chatRequest = useRef(false);
+  const changeBase = useRef<string | undefined>(undefined);
+  const { balance, refresh: refreshCredits } = useAccountUsage(aiExpanded);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [renderNodes, setRenderNodes] = useState<EditorNode[]>([]);
   const [arrowStyle, setArrowStyle] = useState<ArrowStyle>("end");
@@ -667,6 +694,38 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
     return source && target ? { source: source.id, target: target.id, valid: validateConnection(source, target).valid } : undefined;
   }, [connectionHoverTargetId, diagram.nodes, pendingConnectionSourceId]);
   const edges = useMemo(() => flowEdges(diagram, selectedId, connectionPreview), [connectionPreview, diagram, selectedId]);
+  const draggingNodes = dragSnapshot ? renderNodes : undefined;
+  const { nodes: canvasNodes, connectors: canvasConnectors, primitives: canvasPrimitives } = diagram;
+  const connectorLabels = useMemo(() => {
+    const moved = draggingNodes && new Map(draggingNodes.map(({ id, position }) => [id, position]));
+    return arrangeConnectorLabels(
+      moved ? canvasNodes.map((node) => ({ ...node, position: moved.get(node.id) ?? node.position })) : canvasNodes,
+      canvasConnectors,
+      moved ? canvasPrimitives.map((node) => ({ ...node, position: moved.get(node.id) ?? node.position })) : canvasPrimitives,
+    );
+  }, [canvasNodes, canvasConnectors, canvasPrimitives, draggingNodes]);
+  const fitCanvasContents = useCallback((duration: number, zoomLimit = 1, padding = .18) => {
+    const canvas = canvasBoundsRef.current;
+    if (!instance || !canvas) return;
+    if (!connectorLabels.length) return instance.fitView({ padding, maxZoom: zoomLimit, duration });
+    const rectangles = [
+      ...diagram.nodes.map(({ position, dimensions }) => ({ ...position, ...dimensions })),
+      ...diagram.primitives.map(({ position, dimensions }) => ({ ...position, ...dimensions })),
+      ...connectorLabels.map(({ point, width, height }) => ({ x: point.x - width / 2, y: point.y - height / 2, width, height })),
+    ];
+    const x = Math.min(...rectangles.map((box) => box.x));
+    const y = Math.min(...rectangles.map((box) => box.y));
+    const width = Math.max(...rectangles.map((box) => box.x + box.width)) - x;
+    const height = Math.max(...rectangles.map((box) => box.y + box.height)) - y;
+    const viewport = getViewportForBounds({ x, y, width, height }, canvas.clientWidth, canvas.clientHeight, .15, zoomLimit, padding);
+    return instance.setViewport(viewport, { duration });
+  }, [connectorLabels, diagram.nodes, diagram.primitives, instance]);
+  const initialCanvasFit = useRef(false);
+  useEffect(() => {
+    if (!instance || initialCanvasFit.current) return;
+    initialCanvasFit.current = true;
+    if (!initialRecovery?.revision && !previewOpen && connectorLabels.length) void fitCanvasContents(0);
+  }, [instance, initialRecovery?.revision, previewOpen, connectorLabels.length, fitCanvasContents]);
   const visibleEdges = useMemo(() => focused ? edges.map((edge) => ({ ...edge, animated: false, style: { ...edge.style, opacity: !activeFocus.flowIds.includes(edge.id) ? .2 : 1, strokeWidth: activeFocus.flowIds.includes(edge.id) ? 4 : edge.style?.strokeWidth } })) : edges, [edges, focused, activeFocus.flowIds]);
   const activeArc = previewOpen ? previewStep?.arc : undefined;
   const activeTo = previewOpen ? previewStep?.to.id : undefined;
@@ -675,9 +734,20 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
     const base = visibleEdges;
     if (!previewOpen) return base;
     return base.map((edge) => edge.id === activeArc?.connector.id
-      ? { ...edge, animated: true, className: activeArc.reverse ? styles.previewEdgeReverse : undefined, style: { stroke: "var(--accent)", strokeWidth: 3, strokeDasharray: "7 7" }, zIndex: 4 }
+      ? { ...edge, animated: previewPlaying, className: activeArc.reverse ? styles.previewEdgeReverse : undefined, style: { ...edge.style, stroke: "var(--accent)", strokeWidth: 3, strokeDasharray: "7 7", animationDuration: `${0.7 / previewSpeed}s`, mask: `url(#${previewMaskId})` } }
       : { ...edge, animated: false });
-  }, [visibleEdges, previewOpen, activeArc]);
+  }, [visibleEdges, previewOpen, activeArc, previewPlaying, previewSpeed, previewMaskId]);
+  const maskBoxes = activeArc ? [
+    ...canvasNodes.map(({ position, dimensions }) => ({ ...position, ...dimensions })),
+    ...connectorLabels.map(({ point, width, height }) => ({ x: point.x - width / 2, y: point.y - height / 2, width, height })),
+  ] : [];
+  const maskPadding = 1000;
+  const maskBounds = maskBoxes.length ? {
+    x: Math.min(...maskBoxes.map(({ x }) => x)) - maskPadding,
+    y: Math.min(...maskBoxes.map(({ y }) => y)) - maskPadding,
+    width: Math.max(...maskBoxes.map(({ x, width }) => x + width)) - Math.min(...maskBoxes.map(({ x }) => x)) + 2 * maskPadding,
+    height: Math.max(...maskBoxes.map(({ y, height }) => y + height)) - Math.min(...maskBoxes.map(({ y }) => y)) + 2 * maskPadding,
+  } : undefined;
   const previewNodes = useMemo(() => activeTo
     ? visibleNodes.map((node) => node.id === activeTo || node.id === activeFrom ? { ...node, className: styles.previewNode } : node)
     : visibleNodes, [visibleNodes, activeTo, activeFrom]);
@@ -701,11 +771,12 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
       frame = requestAnimationFrame(() => {
         const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         const nodes = !previewWhole && activeTo ? (activeFrom ? [{ id: activeFrom }, { id: activeTo }] : [{ id: activeTo }]) : undefined;
-        void instance.fitView({ nodes, padding: nodes ? .38 : .20, maxZoom: 1.05, duration: reduced ? 0 : 240 });
+        if (nodes) void instance.fitView({ nodes, padding: .38, maxZoom: 1.05, duration: reduced ? 0 : 240 });
+        else void fitCanvasContents(reduced ? 0 : 240, 1.05, .2);
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [instance, activeFrom, activeTo, previewOpen, previewFloating, previewWhole]);
+  }, [instance, activeFrom, activeTo, previewOpen, previewFloating, previewWhole, fitCanvasContents]);
 
   useEffect(() => {
     setRenderNodes((current) => modelNodes.map((next) => {
@@ -1052,7 +1123,13 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
   }
 
   function onCanvasNodeClick(event: React.MouseEvent, node: EditorNode) {
-    if (readOnly) { selectOnly(node.id); if (exploring) setExploreFocus({ componentIds: [node.id], flowIds: [] }); return; }
+    const hasEvidence = node.type === "semantic" && !!componentEvidence(node.data.component);
+    if (readOnly) {
+      selectOnly(node.id);
+      if (exploring) setExploreFocus({ componentIds: [node.id], flowIds: [] });
+      else if (hasEvidence && !previewOpen) { setPanel(null); setInspectorOpen(true); }
+      return;
+    }
     if (tool === "eraser") { removeById(node.id, true); return; }
     if (tool === "connect") {
       if (node.type !== "semantic") {
@@ -1070,9 +1147,11 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
       createSemanticConnection(pendingConnectionSourceId, node.id);
       return;
     }
-    if (event.shiftKey || event.metaKey || event.ctrlKey) setSelectedId(node.id);
+    const additive = event.shiftKey || event.metaKey || event.ctrlKey;
+    if (additive) setSelectedId(node.id);
     else selectOnly(node.id);
-    setInspectorOpen(false);
+    if (hasEvidence && !additive) setPanel(null);
+    setInspectorOpen(hasEvidence && !additive);
   }
 
   function onCanvasNodeMouseEnter(_: React.MouseEvent, node: EditorNode) {
@@ -1472,13 +1551,26 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
   }
 
   async function requestChange() {
-    if (command.trim().length < 4) return;
+    const prompt = command.trim();
+    if (prompt.length < 4 || chatRequest.current || readOnly) return;
+    chatRequest.current = true;
+    setChatBusy(true);
+    setChatTurns((items) => [...items.slice(-19), { prompt }]);
+    setCommand("");
+    const updateReply = (reply: string, failed = false) => setChatTurns((items) => [...items.slice(0, -1), { prompt, reply, failed }]);
     try {
-      const response = await fetch("/api/v1/ai/change-plans", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ diagram, command }) });
+      const response = await fetch("/api/v1/ai/change-plans", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ diagram, command: prompt, requestId: crypto.randomUUID(), history: chatTurns.slice(-4).map(({ prompt }) => prompt) }) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error);
-      setChangePlan(body.plan);
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not prepare the change."); }
+      const proposal = body.plan as ChangePlan;
+      const changes = proposal.addedNodes.length + proposal.changedNodes.length + proposal.removedNodeIds.length + proposal.addedConnectors.length + proposal.removedConnectorIds.length;
+      updateReply(body.reply || (changes ? "Review the proposed changes before applying them." : "No canvas change was proposed."));
+      if (changes) {
+        changeBase.current = JSON.stringify([diagram.nodes, diagram.connectors, diagram.assumptions]);
+        setChangePlan(proposal);
+      }
+    } catch (error) { updateReply(error instanceof Error ? error.message : "Could not prepare the change.", true); }
+    finally { chatRequest.current = false; setChatBusy(false); refreshCredits(); }
   }
 
   async function toggleShareLink() {
@@ -1502,9 +1594,14 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
   }
 
   function applyChangePlan() {
-    if (!changePlan || changePlan.baseVersion !== diagram.version) { setMessage("The diagram changed. Request a fresh preview."); setChangePlan(null); return; }
-    commit((current) => ({ ...current, nodes: [...current.nodes.filter((node) => !changePlan.removedNodeIds.includes(node.id)).map((node) => changePlan.changedNodes.find((change) => change.before.id === node.id)?.after ?? node), ...changePlan.addedNodes], connectors: [...current.connectors.filter((edge) => !changePlan.removedConnectorIds.includes(edge.id) && !changePlan.removedNodeIds.includes(edge.source) && !changePlan.removedNodeIds.includes(edge.target)), ...changePlan.addedConnectors] }));
-    setChangePlan(null); setCommand("");
+    if (!changePlan) return;
+    try {
+      const current = latest.current;
+      if (changeBase.current !== JSON.stringify([current.nodes, current.connectors, current.assumptions])) throw new Error("The diagram changed. Request a fresh preview.");
+      commit(applyArchitectureChange(current, changePlan));
+      setMessage("Changes applied to the canvas.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "The change could not be applied."); }
+    setChangePlan(null);
   }
 
   function formatArchitectureBrief() {
@@ -1512,10 +1609,71 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
     return documentArchitectureIR(ir, Math.max(1, irVersion.current), diagram.version);
   }
 
+  async function formatHandoffBrief() {
+    const brief = formatArchitectureBrief();
+    const templateId = irBase.current.provenance.templateId;
+    let patternReferences = "";
+    if (templateId?.startsWith("system-design/") || diagram.nodes.some(({ id }) => id.startsWith("pd_"))) {
+      const { canvasPatternNotes } = await import("@/lib/system-design/canvas-patterns");
+      patternReferences = canvasPatternNotes(diagram.nodes, templateId);
+    }
+    const components = referenceView(templateId) === "components" ? componentNotes(diagram.nodes, templateId?.startsWith("case-study/")) : "";
+    return [brief, patternReferences, components].filter(Boolean).join("\n\n");
+  }
+
+  function addDesignPattern(pattern: DesignPattern) {
+    if (readOnlyRef.current) return "This canvas is read-only.";
+    const result = diagramSchema.safeParse(latest.current);
+    if (!result.success) return "This canvas couldn’t be read. Reopen it and try again.";
+    try {
+      commit(insertPattern(result.data, pattern, crypto.randomUUID()));
+      setPanel(null);
+      setMessage(`${pattern.name} added to the canvas.`);
+      captureProductEvent("pattern_inserted");
+      setTimeout(() => instance?.fitView({ padding: .2, duration: 250 }), 40);
+    } catch {
+      return "This canvas has reached its component or connection limit. Remove unused items and try again.";
+    }
+  }
+
+  function clearReferenceClone() {
+    setDismissedClone(pendingReference?.template.id);
+    setCloneError("");
+    const url = new URL(window.location.href);
+    url.searchParams.delete("clone");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }
+
+  function cloneIntoCanvas() {
+    if (!pendingReference || readOnlyRef.current) return;
+    try {
+      const copy = pendingReference.pattern
+        ? insertPattern(latest.current, pendingReference.pattern, crypto.randomUUID())
+        : insertTemplateGraph(latest.current, pendingReference.template.diagram, `copy_${crypto.randomUUID()}_`);
+      commit(copy);
+      if (!docs.includes(pendingReference.document)) {
+        documentSource.current = "user-edit";
+        setDocs([docs, pendingReference.document].filter(Boolean).join("\n\n"));
+      }
+      setMessage(`${pendingReference.template.name} cloned into this canvas.`);
+      clearReferenceClone();
+      setTimeout(() => instance?.fitView({ padding: .2, duration: 250 }), 40);
+    } catch {
+      setCloneError("The copy exceeds the canvas size or component limit.");
+    }
+  }
+
+  async function openProjectDestination(id: string, local: boolean) {
+    if (id === (local ? diagram.id : projectId)) { setProjectsOpen(false); return; }
+    if (!accessReadOnly && !await localRecovery.flush()) { setMessage("Save your local recovery before switching projects."); return; }
+    if (local) try { sessionStorage.setItem("buildrax-active-draft", id); } catch { /* The draft is available by URL. */ }
+    router.push(local ? `/draft/${id}` : `/projects/${id}/canvas`);
+  }
+
   async function copyAgentHandoff() {
     try {
       const instruction = "Inspect the current repository before proposing changes. Map relevant files to the architecture below, flag conflicts and unresolved decisions, then propose one scoped implementation slice and its acceptance checks. Ask for confirmation before making changes.";
-      await navigator.clipboard.writeText(`${instruction}\n\n${formatArchitectureBrief()}`);
+      await navigator.clipboard.writeText(`${instruction}\n\n${await formatHandoffBrief()}`);
       setMessage("Starter prompt and architecture brief copied.");
     } catch {
       setMessage("Copy is unavailable. Download the architecture brief from Handoff.");
@@ -1527,7 +1685,7 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
     if (format === "json") return downloadText(JSON.stringify(ir, null, 2), safeFilename(ir.intent.title, "json"), "application/json");
     if (format === "mermaid") return downloadText(architectureIRToMermaid(ir), safeFilename(ir.intent.title, "mmd"), "text/plain");
     if (format === "markdown") {
-      const markdown = formatArchitectureBrief();
+      const markdown = await formatHandoffBrief();
       return downloadText(markdown, safeFilename(diagram.title, `v${diagram.version}.md`), "text/markdown");
     }
     const viewport = document.querySelector(`.${styles.reactFlow} .react-flow__viewport`) as HTMLElement | null;
@@ -1564,8 +1722,31 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
   }, [cloudSave, localRecovery, readOnly]);
 
   const showInspector = !panel && inspectorOpen && Boolean(selectedNode || selectedConnector);
-  const dock = previewOpen ? "preview" : panel === "docs" ? documentView === "document" ? "document" : "docs" : showInspector || panel === "review" || panel === "export" || panel === "history" ? "details" : undefined;
-  const fitCanvas = () => instance?.fitView({ padding: .18, duration: 300, maxZoom: 1 });
+  const templateId = irBase.current.provenance.templateId;
+  const hasReference = isReferenceDesign(templateId);
+  const currentReferenceView = referenceView(templateId);
+  async function switchReference(view: ReferenceView) {
+    if (!templateId || view === currentReferenceView || switchingReference) return;
+    setSwitchingReference(view);
+    setReferenceError("");
+    try {
+      if (!accessReadOnly && !await localRecovery.flush()) throw new Error("Browser recovery failed.");
+      const { openReferenceView } = await import("@/lib/reference-design/draft");
+      const id = await openReferenceView(templateId, diagram.id, view, referenceViews);
+      try { sessionStorage.setItem("buildrax-active-draft", id); } catch { /* The draft is already saved. */ }
+      router.push(`/draft/${id}${previewOpen ? "?preview=1" : ""}`);
+    } catch {
+      setReferenceError("Couldn’t open the other view. Try again.");
+      setSwitchingReference(undefined);
+    }
+  }
+
+  const chatVisible = aiExpanded && !readOnly && !panel && !inspectorOpen;
+  const removedConnectionCount = changePlan ? diagram.connectors.filter(({ id, source, target }) =>
+    changePlan.removedConnectorIds.includes(id) || changePlan.removedNodeIds.includes(source) || changePlan.removedNodeIds.includes(target),
+  ).length : 0;
+  const dock = previewOpen ? "preview" : panel === "docs" ? documentView === "document" ? "document" : "docs" : showInspector || panel === "review" || panel === "export" || panel === "history" || panel === "patterns" || chatVisible ? "details" : undefined;
+  const fitCanvas = () => fitCanvasContents(window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300);
 
   function openFlowPreview() {
     setPreviewStep(null);
@@ -1582,9 +1763,10 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
     requestAnimationFrame(() => previewTrigger.current?.focus());
   }
 
-  return <div className={styles.screen}>
+  return <div className={styles.screen} data-reference={hasReference}>
     <header className={styles.topbar}>
-      <div className={styles.editorBrand}><Brand /></div>
+      <div className={styles.editorBrand}><Brand />
+      {!accessReadOnly && <button className={styles.projectToggle} type="button" aria-expanded={projectsOpen && !previewOpen} aria-label="Projects" title="Projects" disabled={previewOpen} onClick={() => setProjectsOpen(!projectsOpen)}><FolderKanban size={17} /></button>}</div>
       <div className={styles.crumb}>
         <input aria-label="Diagram title" value={diagram.title} readOnly={readOnly || previewOpen} onChange={(event) => setDiagram((current) => ({ ...current, title: event.target.value }))} onBlur={() => { if (!previewOpen) commit((current) => current); }} />
         <span className={styles.status} aria-label="Browser recovery status"><span className={styles.statusDot} />{readOnly ? "Read only" : localRecovery.error ? "Browser recovery failed" : localRecovery.status === "saved" ? "Saved locally" : "Saving locally…"}{persisted && ` · Cloud ${cloudSave.state.replace("auth-required", "sign-in required")}`}</span>
@@ -1615,10 +1797,12 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
         <button onClick={fitCanvas}><Focus size={15} /> Fit canvas</button>
           <button onClick={() => instance?.zoomIn()}><ZoomIn size={15} /> Zoom in</button>
           <button onClick={() => instance?.zoomOut()}><ZoomOut size={15} /> Zoom out</button>
-          <button onClick={() => setShowMiniMap((current) => !current)}><Map size={15} /> {showMiniMap ? "Hide minimap" : "Show minimap"}</button>
+          <button onClick={() => setShowMiniMap((current) => !current)}><MapIcon size={15} /> {showMiniMap ? "Hide minimap" : "Show minimap"}</button>
         </> },
         { label: "Tools", content: <>
           {!readOnly && <><button onClick={() => setPanel("components")}><Boxes size={15} /> Component library</button>
+          <button onClick={() => { setInspectorOpen(false); setPanel("patterns"); }} disabled={previewOpen || showScenarios}><Boxes size={15} /> Add a design pattern</button>
+          <button onClick={() => { setPanel(null); setInspectorOpen(false); setAiExpanded(true); }} disabled={previewOpen}><Sparkles size={15} /> Ask AI</button>
           <button onClick={runLayout} disabled={previewOpen}><LayoutDashboard size={15} /> Auto layout</button></>}
           <button onClick={runReview}><ShieldCheck size={15} /> Review architecture</button>
           <button onClick={() => setPanel("docs")}><FileText size={15} /> Documentation</button>
@@ -1626,11 +1810,20 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
       ]} />
       <div className={styles.topActions}>
         <button className={`${styles.topButton} ${styles.previewButton}`} ref={previewTrigger} onClick={openFlowPreview} disabled={previewOpen || showScenarios || hasTransientInteraction(interaction) || Boolean(dragSnapshot) || !diagram.nodes.length} aria-label="Play preview"><Play size={15} /><span>Play preview</span></button>
-        <button className={`${styles.topButton} ${styles.handoffButton}`} onClick={() => setPanel("export")}><Download size={14} /><span>Handoff</span></button>
+        <button className={`${styles.topButton} ${styles.handoffButton}`} aria-label="Handoff" onClick={() => setPanel("export")}><Download size={14} /><span>Handoff</span></button>
         <ThemeToggle />
       </div>
     </header>
-    <main className={styles.workspace} data-dock={dock} data-preview-floating={previewOpen && previewFloating}>
+    {hasReference && <div className={styles.referenceNav}>
+      <div role="group" aria-label="Architecture view">
+        <button type="button" aria-pressed={currentReferenceView === "highLevel"} disabled={!!switchingReference || Boolean(dragSnapshot)} onClick={() => void switchReference("highLevel")}><LayoutDashboard size={15} aria-hidden="true" /> {viewNames.highLevel}</button>
+        <button type="button" aria-pressed={currentReferenceView === "components"} disabled={!!switchingReference || Boolean(dragSnapshot)} onClick={() => void switchReference("components")}><Boxes size={15} aria-hidden="true" /> {viewNames.components}</button>
+      </div>
+      {referenceError ? <span role="alert">{referenceError}</span> : switchingReference ? <span role="status">Opening {viewNames[switchingReference].toLowerCase()}…</span>
+        : currentReferenceView === "components" && <span className={styles.referenceHint}>Select a node to read what it does and see its source.</span>}
+    </div>}
+    <main className={styles.workspace} data-dock={dock} data-projects={projectsOpen && !previewOpen} data-preview-floating={previewOpen && previewFloating}>
+      {projectsOpen && !previewOpen && <CanvasProjects diagramId={diagram.id} projectId={projectId} knownProjects={persisted ? projectOptions : undefined} onClose={() => setProjectsOpen(false)} onOpen={(id, local) => void openProjectDestination(id, local)} />}
       {!readOnly && localRecovery.error && <div className={styles.recoveryWarning} role="alert">
         <strong>Local recovery needs attention</strong><p>{localRecovery.error}</p>
         <button onClick={localRecovery.download}>Download recovery copy</button>
@@ -1642,13 +1835,21 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
           onNodeDoubleClick={(_, node) => { if (readOnly || tool !== "select") return; selectOnly(node.id); if (node.type === "semantic") { dispatchInteraction({ type: "begin-node-rename", id: node.id }); setInspectorOpen(false); } else if (["text", "sticky-note"].includes((node.data as PrimitiveFlowNode["data"]).primitive.kind)) { activatePrimitiveTextEdit(node.id); } else { setInspectorOpen(true); } }}
           onEdgeClick={(_, edge) => { if (!readOnly && tool === "eraser") removeById(edge.id, true); else { selectOnly(edge.id); setInspectorOpen(false); if (exploring) setExploreFocus({ componentIds: [edge.source, edge.target], flowIds: [edge.id] }); } }}
           onEdgeDoubleClick={(_, edge) => { if (readOnly) return; selectOnly(edge.id); setInspectorOpen(true); }}
-          onNodeDragStart={() => { if (!readOnly) setDragSnapshot(structuredClone(diagram)); }} onNodeDragStop={finishNodeDrag} onPaneClick={onPaneClick} onPointerMove={updateDrawing} onPointerDown={startDrawing} onPointerUp={finishDrawing} onLostPointerCapture={() => { if (strokePointer.current !== null) cancelPointerInteraction(); }} onMove={(_, viewport) => setZoom((current) => current === Math.round(viewport.zoom * 100) ? current : Math.round(viewport.zoom * 100))} onMoveEnd={(_, viewport) => saveViewport(viewport)} panOnDrag={tool === "pan" || readOnly} panActivationKeyCode="Space" nodesDraggable={!readOnly && tool === "select" && editingTextId === null} nodesConnectable={!readOnly && (tool === "select" || tool === "connect" || tool === "line" || tool === "arrow")} elementsSelectable={tool === "select" || readOnly} selectionOnDrag={!readOnly && tool === "select"} selectionMode={SelectionMode.Partial} multiSelectionKeyCode="Shift" deleteKeyCode={null} snapToGrid={false} fitView={!initialRecovery?.revision && (diagram.nodes.length > 0 || diagram.primitives.length > 0)} fitViewOptions={{ padding: .18, maxZoom: 1 }} defaultViewport={diagram.viewport} minZoom={.15} maxZoom={2.5}>
+          onNodeDragStart={() => { if (!readOnly) setDragSnapshot(structuredClone(diagram)); }} onNodeDragStop={finishNodeDrag} onPaneClick={onPaneClick} onPointerMove={updateDrawing} onPointerDown={startDrawing} onPointerUp={finishDrawing} onLostPointerCapture={() => { if (strokePointer.current !== null) cancelPointerInteraction(); }} onMove={(_, viewport) => setZoom((current) => current === Math.round(viewport.zoom * 100) ? current : Math.round(viewport.zoom * 100))} onMoveEnd={(_, viewport) => saveViewport(viewport)} panOnDrag={tool === "pan" || readOnly} panActivationKeyCode="Space" nodesDraggable={!readOnly && tool === "select" && editingTextId === null} nodesConnectable={!readOnly && (tool === "select" || tool === "connect" || tool === "line" || tool === "arrow")} elementsSelectable={tool === "select" || readOnly} selectionOnDrag={!readOnly && tool === "select"} selectionMode={SelectionMode.Partial} multiSelectionKeyCode="Shift" deleteKeyCode={null} snapToGrid={false} fitView={!initialRecovery?.revision && !initialDiagram.connectors.length && (diagram.nodes.length > 0 || diagram.primitives.length > 0)} fitViewOptions={{ padding: .18, maxZoom: 1 }} defaultViewport={diagram.viewport} minZoom={.15} maxZoom={2.5}>
           <FreehandPreview ref={freehandPreview} active={tool === "freehand" && !readOnly} />
           {scenarioIR && <ScenarioPanel ir={scenarioIR} diagram={diagram} traceability={traceabilityBase.current} readOnly={readOnly} onFrame={setScenarioFrame} previewRef={scenarioPreview} onClose={() => setShowScenarios(false)} onSave={() => commit((current) => {
             const proposals = seedPatternScenarios(architectureIRFromDiagram(current, irBase.current), traceabilityBase.current).slice(0, 20 - (current.scenarios?.length ?? 0));
             return proposals.length ? { ...current, scenarios: [...(current.scenarios ?? []), ...proposals] } : current;
           })} />}
-          <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--border-strong)" />{showMiniMap && !previewOpen && <MiniMap pannable zoomable bgColor="var(--surface)" maskColor="color-mix(in srgb, var(--bg) 74%, transparent)" nodeColor={(node) => node.type === "semantic" ? categoryMeta[(node.data as SemanticFlowNode["data"]).component.category].color : "var(--text-secondary)"} />}
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="color-mix(in srgb, var(--border-strong) 58%, transparent)" />
+          <ConnectorLabels labels={connectorLabels} selectedId={selectedId} activeId={activeArc?.connector.id} focusedIds={focused ? activeFocus.flowIds : undefined} />
+          {maskBounds && <svg width="0" height="0" className={styles.previewMask} aria-hidden="true" data-flow-preview-mask>
+            <defs><mask id={previewMaskId} maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" {...maskBounds}>
+              <rect {...maskBounds} fill="white" />
+              {maskBoxes.map(({ x, y, width, height }, index) => <rect key={index} x={x - 2} y={y - 2} width={width + 4} height={height + 4} fill="black" />)}
+            </mask></defs>
+          </svg>}
+          {showMiniMap && !previewOpen && <MiniMap pannable zoomable bgColor="var(--surface)" maskColor="color-mix(in srgb, var(--bg) 74%, transparent)" nodeColor={(node) => node.type === "semantic" ? categoryMeta[(node.data as SemanticFlowNode["data"]).component.category].color : "var(--text-secondary)"} />}
         </ReactFlow>
       </div>
       {exploreIR && !previewOpen && !showScenarios && <ExplorePanel key={JSON.stringify(exploreIR)} ir={exploreIR} traceability={traceabilityBase.current} selectedId={selectedId} onFocus={focusExplore} />}
@@ -1663,7 +1864,7 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
       {!readOnly && tool === "arrow" && <div className={styles.arrowPicker} role="group" aria-label="Arrow style"><button className={arrowStyle === "end" ? styles.pickerActive : ""} aria-label="End arrow" onClick={() => setArrowStyle("end")}>→</button><button className={arrowStyle === "start" ? styles.pickerActive : ""} aria-label="Start arrow" onClick={() => setArrowStyle("start")}>←</button><button className={arrowStyle === "both" ? styles.pickerActive : ""} aria-label="Both-end arrow" onClick={() => setArrowStyle("both")}>↔</button><button className={arrowStyle === "none" ? styles.pickerActive : ""} aria-label="Headless arrow" onClick={() => setArrowStyle("none")}>—</button><span className={styles.bottomDivider} />{(["solid", "dashed", "dotted"] as const).map((texture) => <button key={texture} className={arrowTexture === texture ? styles.pickerActive : ""} aria-label={`${texture} arrow`} onClick={() => setArrowTexture(texture)}>{texture === "solid" ? "━" : texture === "dashed" ? "┄" : "┈"}</button>)}</div>}
       {!readOnly && selectedPrimitive?.kind === "text" && <div className={styles.textFormatBar} role="group" aria-label="Text formatting"><button aria-label="Decrease font size" onClick={() => updateSelectedPrimitiveStyle({ fontSize: String(Math.max(12, Number(selectedPrimitive.style.fontSize ?? 20) - 2)) })}>A−</button><span>{selectedPrimitive.style.fontSize ?? "20"} px</span><button aria-label="Increase font size" onClick={() => updateSelectedPrimitiveStyle({ fontSize: String(Math.min(48, Number(selectedPrimitive.style.fontSize ?? 20) + 2)) })}>A+</button><span className={styles.bottomDivider} />{(["hand", "sans", "serif", "mono"] as const).map((font) => <button key={font} className={selectedPrimitive.style.fontFamily === font || (!selectedPrimitive.style.fontFamily && font === "sans") ? styles.pickerActive : ""} aria-label={`${font} font`} onClick={() => updateSelectedPrimitiveStyle({ fontFamily: font })}>{font === "hand" ? "✎" : font === "sans" ? "Aa" : font === "serif" ? "Ag" : "<>"}</button>)}<span className={styles.bottomDivider} /><button className={selectedPrimitive.style.fontWeight === "bold" ? styles.pickerActive : ""} aria-label="Bold text" onClick={() => updateSelectedPrimitiveStyle({ fontWeight: selectedPrimitive.style.fontWeight === "bold" ? "normal" : "bold" })}><Bold size={14} /></button><button className={selectedPrimitive.style.fontStyle === "italic" ? styles.pickerActive : ""} aria-label="Italic text" onClick={() => updateSelectedPrimitiveStyle({ fontStyle: selectedPrimitive.style.fontStyle === "italic" ? "normal" : "italic" })}><Italic size={14} /></button><button className={selectedPrimitive.style.textDecoration === "underline" ? styles.pickerActive : ""} aria-label="Underline text" onClick={() => updateSelectedPrimitiveStyle({ textDecoration: selectedPrimitive.style.textDecoration === "underline" ? "none" : "underline" })}><Underline size={14} /></button><label title="Text color"><span className={styles.textColorSwatch} style={{ background: selectedPrimitive.style.color ?? "#111827" }} /><input type="color" aria-label="Text color" value={selectedPrimitive.style.color ?? "#111827"} onChange={(event) => updateSelectedPrimitiveStyle({ color: event.target.value })} /></label></div>}
       {!readOnly && selectedNodeIds.length > 0 && <div className={styles.layerControls} role="group" aria-label="Selection actions"><span className={styles.selectionCount} aria-live="polite">{selectedNodeIds.length} selected</span>{selectedNode && selectedNodeIds.length === 1 && <button aria-label="Edit node style" title="Edit node style" data-tooltip="Edit node style" onClick={() => setInspectorOpen(true)}><SlidersHorizontal size={15} /></button>}<button aria-label="Bring to front" title="Bring to front" data-tooltip="Bring to front" onClick={() => moveSelectedLayer("front")}><BringToFront size={15} /></button><button aria-label="Send to back" title="Send to back" data-tooltip="Send to back" onClick={() => moveSelectedLayer("back")}><SendToBack size={15} /></button><button aria-label="Clear selection" title="Clear selection" data-tooltip="Clear selection" onClick={() => selectOnly(null)}><X size={15} /></button></div>}
-      <div className={styles.bottomBar}><button className={tool === "select" ? styles.bottomToolActive : ""} title="Pointer / select (V)" data-tooltip="Pointer / select (V)" aria-label="Pointer / select" aria-pressed={tool === "select"} onClick={() => activateTool("select")}><MousePointer2 size={15} /></button><button className={tool === "pan" ? styles.bottomToolActive : ""} title="Hand / pan (H)" data-tooltip="Hand / pan (H)" aria-label="Hand / pan" aria-pressed={tool === "pan"} onClick={() => activateTool("pan")}><Hand size={15} /></button><span className={styles.bottomDivider} /><button title={showMiniMap ? "Hide mini map" : "Show mini map"} data-tooltip={showMiniMap ? "Hide mini map" : "Show mini map"} aria-label="Toggle mini map" onClick={() => setShowMiniMap((current) => !current)}><Map size={15} /></button><button title="Undo" data-tooltip="Undo" aria-label="Undo" onClick={undo} disabled={!past.length}><Undo2 size={15} /></button><button title="Redo" data-tooltip="Redo" aria-label="Redo" onClick={redo} disabled={!future.length}><Redo2 size={15} /></button><span className={styles.bottomDivider} /><button title="Zoom out" data-tooltip="Zoom out" aria-label="Zoom out" onClick={() => instance?.zoomOut()}><ZoomOut size={15} /></button><button className={styles.zoom} title="Fit canvas" data-tooltip="Fit canvas" onClick={() => instance?.fitView({ padding: .18, duration: 300, maxZoom: 1 })}>{zoom}%</button><button title="Zoom in" data-tooltip="Zoom in" aria-label="Zoom in" onClick={() => instance?.zoomIn()}><ZoomIn size={15} /></button></div>
+      <div className={styles.bottomBar}><button className={tool === "select" ? styles.bottomToolActive : ""} title="Pointer / select (V)" data-tooltip="Pointer / select (V)" aria-label="Pointer / select" aria-pressed={tool === "select"} onClick={() => activateTool("select")}><MousePointer2 size={15} /></button><button className={tool === "pan" ? styles.bottomToolActive : ""} title="Hand / pan (H)" data-tooltip="Hand / pan (H)" aria-label="Hand / pan" aria-pressed={tool === "pan"} onClick={() => activateTool("pan")}><Hand size={15} /></button><span className={styles.bottomDivider} /><button title={showMiniMap ? "Hide mini map" : "Show mini map"} data-tooltip={showMiniMap ? "Hide mini map" : "Show mini map"} aria-label="Toggle mini map" onClick={() => setShowMiniMap((current) => !current)}><MapIcon size={15} /></button><button title="Undo" data-tooltip="Undo" aria-label="Undo" onClick={undo} disabled={!past.length}><Undo2 size={15} /></button><button title="Redo" data-tooltip="Redo" aria-label="Redo" onClick={redo} disabled={!future.length}><Redo2 size={15} /></button><span className={styles.bottomDivider} /><button title="Zoom out" data-tooltip="Zoom out" aria-label="Zoom out" onClick={() => instance?.zoomOut()}><ZoomOut size={15} /></button><button className={styles.zoom} title="Fit canvas" data-tooltip="Fit canvas" onClick={() => instance?.fitView({ padding: .18, duration: 300, maxZoom: 1 })}>{zoom}%</button><button title="Zoom in" data-tooltip="Zoom in" aria-label="Zoom in" onClick={() => instance?.zoomIn()}><ZoomIn size={15} /></button></div>
       {diagram.nodes.length > 0 && <details className={styles.canvasOverview}>
         <summary>Architecture overview</summary>
         <div>
@@ -1672,7 +1873,8 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
           {diagram.assumptions.length > 0 && <><strong>Assumptions</strong><ul>{diagram.assumptions.map((item) => <li key={item.id}>{item.text}</li>)}</ul></>}
         </div>
       </details>}
-      {!readOnly && (aiExpanded ? <div className={`${styles.aiBar} ${inspectorOpen && (selectedNode || selectedConnector) && panel === null ? styles.aiBarWithInspector : ""}`}><Sparkles size={14} /><input autoFocus value={command} onChange={(event) => setCommand(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") requestChange(); if (event.key === "Escape") setAiExpanded(false); }} placeholder="Describe an architecture change…" aria-label="AI architecture change" /><button className={styles.aiSend} onClick={requestChange} aria-label="Preview AI change"><Send size={14} /></button><button className={styles.aiClose} onClick={() => setAiExpanded(false)} aria-label="Collapse AI change input"><X size={14} /></button></div> : <button className={`${styles.aiLauncher} ${inspectorOpen && (selectedNode || selectedConnector) && panel === null ? styles.aiLauncherWithInspector : ""}`} onClick={() => setAiExpanded(true)} aria-label="Open AI architecture change" aria-expanded="false"><Sparkles size={15} /><span>Ask AI</span></button>)}
+      {chatVisible && <CanvasAI turns={chatTurns} command={command} onCommand={setCommand} onSubmit={() => void requestChange()} onClose={() => setAiExpanded(false)} busy={chatBusy} balance={balance} />}
+      {!readOnly && !chatVisible && <button className={styles.aiLauncher} onClick={() => { setPanel(null); setInspectorOpen(false); setAiExpanded(true); }} aria-label="Open AI architecture change" aria-expanded={false}><Sparkles size={15} /><span>Ask AI</span></button>}
       {panel === "components" && <aside className={`${styles.componentPalette} ${componentDetached ? styles.componentPaletteDetached : ""} ${draggingComponentPalette ? styles.componentPaletteMoving : ""}`} aria-label={quickInsertPosition ? "Connect a component" : "Semantic components"} style={componentDetached ? { left: componentPalettePosition.x, top: componentPalettePosition.y } : undefined}>
         <header className={styles.componentPaletteHeader}>
           <div className={styles.componentPaletteTitle}><strong>{quickInsertPosition ? "Connect a component" : "Component library"}</strong><span>{quickInsertPosition ? `From ${quickInsertSource?.name ?? "selected component"}` : `${nodeCatalog.length} available`}</span></div>
@@ -1698,7 +1900,8 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
           </section>
         </div>
       </aside>}
-      {showInspector && <aside className={styles.inspector} aria-label="Inspector"><div className={styles.panelHead}><div><strong>{selectedConnector ? "Connection" : "Inspector"}</strong><span>{selectedConnector ? "Flow properties" : selectedNode?.name}</span></div><button className={styles.close} onClick={() => setInspectorOpen(false)} aria-label="Close inspector"><X size={14} /></button></div><div className={styles.inspectorBody}>{selectedNode ? <><div className={styles.metaCard}>{categoryMeta[selectedNode.category].label} · {selectedNode.semanticType}<br />Version {diagram.version}</div><label className={styles.field}><span>Name</span><InspectorTextField key={`node:${selectedNode.id}:name:${selectedNode.name}`} value={selectedNode.name} maxLength={120} multiline={false} readOnly={readOnly} onCommit={(value) => updateSelected({ name: value })} /></label><label className={styles.field}><span>Description</span><InspectorTextField key={`node:${selectedNode.id}:description:${selectedNode.description}`} value={selectedNode.description} maxLength={600} multiline={true} readOnly={readOnly} onCommit={(value) => updateSelected({ description: value })} /></label><label className={styles.field}><span>Technology</span><InspectorTextField key={`node:${selectedNode.id}:technology:${selectedNode.technology}`} value={selectedNode.technology} maxLength={120} multiline={false} readOnly={readOnly} onCommit={(value) => updateSelected({ technology: value })} placeholder="Provider-neutral" /></label><label className={styles.field}><span>Provider</span><InspectorTextField key={`node:${selectedNode.id}:provider:${selectedNode.provider}`} value={selectedNode.provider} maxLength={120} multiline={false} readOnly={readOnly} onCommit={(value) => updateSelected({ provider: value })} placeholder="Not selected" /></label><div className={styles.appearanceEditor} aria-label="Node appearance"><strong>Appearance</strong><label>Preset<select aria-label="Node style preset" value={String(selectedNode.metadata.appearanceVariant ?? "card")} onChange={(event) => updateSelectedNodeAppearance({ appearanceVariant: event.target.value })}><option value="card">Card</option><option value="tinted">Tinted</option><option value="outline">Outline</option></select></label><label>Corners<select aria-label="Node corner radius" value={String(selectedNode.metadata.borderRadius ?? "16")} onChange={(event) => updateSelectedNodeAppearance({ borderRadius: event.target.value })}><option value="8">Compact</option><option value="16">Rounded</option><option value="24">Soft</option></select></label><label>Accent<input type="color" aria-label="Node accent color" value={typeof selectedNode.metadata.accentColor === "string" ? selectedNode.metadata.accentColor : categoryMeta[selectedNode.category].color} onChange={(event) => updateSelectedNodeAppearance({ accentColor: event.target.value })} /></label><label>Fill<input type="color" aria-label="Node fill color" value={typeof selectedNode.metadata.fillColor === "string" ? selectedNode.metadata.fillColor : "#ffffff"} onChange={(event) => updateSelectedNodeAppearance({ fillColor: event.target.value })} /></label><label>Depth<select aria-label="Node shadow" value={String(selectedNode.metadata.shadow ?? "soft")} onChange={(event) => updateSelectedNodeAppearance({ shadow: event.target.value })}><option value="none">Flat</option><option value="soft">Soft</option><option value="raised">Raised</option></select></label></div><button className={styles.dangerButton} onClick={removeSelected}>Delete component</button></> : selectedConnector ? <><div className={styles.metaCard}>{diagram.nodes.find((node) => node.id === selectedConnector.source)?.name ?? "Source"} → {diagram.nodes.find((node) => node.id === selectedConnector.target)?.name ?? "Target"}<br />Version {diagram.version}</div><label className={styles.field}><span>Connection type</span><select value={selectedConnector.type} onChange={(event) => updateSelectedConnector({ type: event.target.value as Diagram["connectors"][number]["type"] })}>{["http-rest", "grpc", "websocket", "async-message", "pub-sub", "event-stream", "database-read-write", "cache", "object-transfer", "model-inference", "vector-retrieval", "tool-call", "control-plane"].map((type) => <option key={type} value={type}>{type}</option>)}</select></label><label className={styles.field}><span>Route</span><select value={selectedConnector.routing} onChange={(event) => updateSelectedConnector({ routing: event.target.value as Diagram["connectors"][number]["routing"] })}><option value="orthogonal">Orthogonal</option><option value="curved">Curved</option><option value="straight">Straight</option></select></label><label className={styles.field}><span>Line texture</span><select value={selectedConnector.style} onChange={(event) => updateSelectedConnector({ style: event.target.value as Diagram["connectors"][number]["style"] })}><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label><label className={styles.field}><span>Direction</span><select value={selectedConnector.direction} onChange={(event) => updateSelectedConnector({ direction: event.target.value as Diagram["connectors"][number]["direction"] })}><option value="unidirectional">One-way arrow</option><option value="bidirectional">Two-way arrows</option></select></label><label className={styles.field}><span>Label</span><InspectorTextField key={`flow:${selectedConnector.id}:label:${selectedConnector.label}`} value={selectedConnector.label} maxLength={120} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ label: value })} placeholder="Describe the relationship" /></label><label className={styles.field}><span>Protocol</span><InspectorTextField key={`flow:${selectedConnector.id}:protocol:${selectedConnector.protocol}`} value={selectedConnector.protocol} maxLength={80} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ protocol: value })} placeholder="HTTPS, gRPC, AMQP…" /></label><label className={styles.field}><span>Authentication</span><InspectorTextField key={`flow:${selectedConnector.id}:authentication:${selectedConnector.authentication}`} value={selectedConnector.authentication} maxLength={120} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ authentication: value })} placeholder="OAuth, mTLS, API key…" /></label><label className={styles.field}><span>Encryption</span><InspectorTextField key={`flow:${selectedConnector.id}:encryption:${selectedConnector.encryption}`} value={selectedConnector.encryption} maxLength={120} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ encryption: value })} placeholder="TLS 1.3" /></label><button className={styles.dangerButton} onClick={removeSelected}>Delete connection</button></> : null}</div></aside>}
+      {showInspector && <aside className={styles.inspector} aria-label="Inspector"><div className={styles.panelHead}><div><strong>{selectedConnector ? "Connection" : "Inspector"}</strong><span>{selectedConnector ? "Flow properties" : selectedNode?.name}</span></div><button className={styles.close} onClick={() => setInspectorOpen(false)} aria-label="Close inspector"><X size={14} /></button></div><div className={styles.inspectorBody}>{selectedNode ? <><div className={styles.metaCard}>{categoryMeta[selectedNode.category].label} · {selectedNode.semanticType}<br />Version {diagram.version}</div><ComponentEvidence node={selectedNode} product={templateId?.startsWith("case-study/")} /><label className={styles.field}><span>Name</span><InspectorTextField key={`node:${selectedNode.id}:name:${selectedNode.name}`} value={selectedNode.name} maxLength={120} multiline={false} readOnly={readOnly} onCommit={(value) => updateSelected({ name: value })} /></label><label className={styles.field}><span>Description</span><InspectorTextField key={`node:${selectedNode.id}:description:${selectedNode.description}`} value={selectedNode.description} maxLength={600} multiline={true} readOnly={readOnly} onCommit={(value) => updateSelected({ description: value })} /></label><label className={styles.field}><span>Technology</span><InspectorTextField key={`node:${selectedNode.id}:technology:${selectedNode.technology}`} value={selectedNode.technology} maxLength={120} multiline={false} readOnly={readOnly} onCommit={(value) => updateSelected({ technology: value })} placeholder="Provider-neutral" /></label><label className={styles.field}><span>Provider</span><InspectorTextField key={`node:${selectedNode.id}:provider:${selectedNode.provider}`} value={selectedNode.provider} maxLength={120} multiline={false} readOnly={readOnly} onCommit={(value) => updateSelected({ provider: value })} placeholder="Not selected" /></label><div className={styles.appearanceEditor} aria-label="Node appearance"><strong>Appearance</strong><label>Preset<select aria-label="Node style preset" value={String(selectedNode.metadata.appearanceVariant ?? "card")} onChange={(event) => updateSelectedNodeAppearance({ appearanceVariant: event.target.value })}><option value="card">Card</option><option value="tinted">Tinted</option><option value="outline">Outline</option></select></label><label>Corners<select aria-label="Node corner radius" value={String(selectedNode.metadata.borderRadius ?? "16")} onChange={(event) => updateSelectedNodeAppearance({ borderRadius: event.target.value })}><option value="8">Compact</option><option value="16">Rounded</option><option value="24">Soft</option></select></label><label>Accent<input type="color" aria-label="Node accent color" value={typeof selectedNode.metadata.accentColor === "string" ? selectedNode.metadata.accentColor : categoryMeta[selectedNode.category].color} onChange={(event) => updateSelectedNodeAppearance({ accentColor: event.target.value })} /></label><label>Fill<input type="color" aria-label="Node fill color" value={typeof selectedNode.metadata.fillColor === "string" ? selectedNode.metadata.fillColor : "#ffffff"} onChange={(event) => updateSelectedNodeAppearance({ fillColor: event.target.value })} /></label><label>Depth<select aria-label="Node shadow" value={String(selectedNode.metadata.shadow ?? "soft")} onChange={(event) => updateSelectedNodeAppearance({ shadow: event.target.value })}><option value="none">Flat</option><option value="soft">Soft</option><option value="raised">Raised</option></select></label></div><button className={styles.dangerButton} onClick={removeSelected}>Delete component</button></> : selectedConnector ? <><div className={styles.metaCard}>{diagram.nodes.find((node) => node.id === selectedConnector.source)?.name ?? "Source"} → {diagram.nodes.find((node) => node.id === selectedConnector.target)?.name ?? "Target"}<br />Version {diagram.version}</div><label className={styles.field}><span>Connection type</span><select value={selectedConnector.type} onChange={(event) => updateSelectedConnector({ type: event.target.value as Diagram["connectors"][number]["type"] })}>{["http-rest", "grpc", "websocket", "async-message", "pub-sub", "event-stream", "database-read-write", "cache", "object-transfer", "model-inference", "vector-retrieval", "tool-call", "control-plane"].map((type) => <option key={type} value={type}>{type}</option>)}</select></label><label className={styles.field}><span>Route</span><select value={selectedConnector.routing} onChange={(event) => updateSelectedConnector({ routing: event.target.value as Diagram["connectors"][number]["routing"] })}><option value="orthogonal">Orthogonal</option><option value="curved">Curved</option><option value="straight">Straight</option></select></label><label className={styles.field}><span>Line texture</span><select value={selectedConnector.style} onChange={(event) => updateSelectedConnector({ style: event.target.value as Diagram["connectors"][number]["style"] })}><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label><label className={styles.field}><span>Direction</span><select value={selectedConnector.direction} onChange={(event) => updateSelectedConnector({ direction: event.target.value as Diagram["connectors"][number]["direction"] })}><option value="unidirectional">One-way arrow</option><option value="bidirectional">Two-way arrows</option></select></label><label className={styles.field}><span>Label</span><InspectorTextField key={`flow:${selectedConnector.id}:label:${selectedConnector.label}`} value={selectedConnector.label} maxLength={120} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ label: value })} placeholder="Describe the relationship" /></label><label className={styles.field}><span>Protocol</span><InspectorTextField key={`flow:${selectedConnector.id}:protocol:${selectedConnector.protocol}`} value={selectedConnector.protocol} maxLength={80} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ protocol: value })} placeholder="HTTPS, gRPC, AMQP…" /></label><label className={styles.field}><span>Authentication</span><InspectorTextField key={`flow:${selectedConnector.id}:authentication:${selectedConnector.authentication}`} value={selectedConnector.authentication} maxLength={120} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ authentication: value })} placeholder="OAuth, mTLS, API key…" /></label><label className={styles.field}><span>Encryption</span><InspectorTextField key={`flow:${selectedConnector.id}:encryption:${selectedConnector.encryption}`} value={selectedConnector.encryption} maxLength={120} readOnly={readOnly} onCommit={(value) => updateSelectedConnector({ encryption: value })} placeholder="TLS 1.3" /></label><button className={styles.dangerButton} onClick={removeSelected}>Delete connection</button></> : null}</div></aside>}
+      {panel === "patterns" && !readOnly && <PatternInsertPanel onInsert={addDesignPattern} onClose={() => setPanel(null)} />}
       {previewOpen && <FlowPreviewPanel
         diagram={diagram}
         summary={initialIR?.intent.summary === "Preserve the behavior represented by this architecture diagram." ? undefined : initialIR?.intent.summary}
@@ -1708,6 +1911,9 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
         onToggleDock={() => setPreviewFloating((current) => !current)}
         onToggleFraming={() => setPreviewWhole((current) => !current)}
         onStep={setPreviewStep}
+        speed={previewSpeed}
+        onSpeed={setPreviewSpeed}
+        onPlaying={setPreviewPlaying}
         onClose={closeFlowPreview}
       />}
       {panel === "history" && <aside className={styles.sidePanel} aria-label="Version history"><div className={styles.panelHead}><strong>Version history</strong><button className={styles.close} onClick={() => setPanel(null)} aria-label="Close history"><X size={14} /></button></div><div className={styles.sidePanelBody}>{loadingPanel ? <p>Loading immutable history…</p> : versions.length ? <>{versions.map((item) => { const archived = [item.ir_state, item.presentation_state, item.diagram_state].includes("archived"); return <article className={styles.finding} key={item.version}><div className={styles.findingTop}><span>Version {item.version}</span><span>IR {item.ir_version}</span></div><p>{new Date(item.created_at).toLocaleString()} · {archived ? "Archived · opens on demand" : "Available now"}</p><button className={styles.topButton} disabled={item.version === diagram.version || loadingPanel} onClick={() => void restoreVersion(item.version)}><RotateCcw size={14} />{item.version === diagram.version ? "Current version" : "Restore as new head"}</button></article>; })}</> : <p>No version history is available yet.</p>}</div></aside>}
@@ -1724,8 +1930,8 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
               <strong>{finding.recommendation}</strong><p>{finding.rationale}</p>
             </article>) : <p className={styles.panelEmpty}>No findings to show for this version.</p>}
           </> : <>
-            <AgentConnection diagramId={diagram.id} version={diagram.version} getSnapshot={() => ({
-              brief: formatArchitectureBrief(),
+            <AgentConnection diagramId={diagram.id} version={diagram.version} getSnapshot={async () => ({
+              brief: await formatHandoffBrief(),
               architecture: JSON.stringify(architectureIRFromDiagram(diagram, irBase.current), null, 2),
               notes: docs,
             })} />
@@ -1796,10 +2002,26 @@ function ArchitectureEditorInner({ initialDiagram, initialIR, initialTraceabilit
       </aside>}
       {tool === "sticky-note"
         ? <div className={`${styles.assumptions} ${styles.stickyPlacementStatus}`} role="status">Choose where to place the sticky note.</div>
-        : message && <button className={styles.assumptions} onClick={() => setMessage("")} role="status">{message}</button>}
+        : message && <button className={`${styles.assumptions} ${styles.editorMessage}`} onClick={() => setMessage("")} role="status">{message}</button>}
     </main>
+    {!readOnly && pendingReference && dismissedClone !== pendingReference.template.id && <div className={styles.modalBackdrop} role="dialog" aria-modal="true" aria-labelledby="clone-title"><div className={styles.modal}>
+      <h2 id="clone-title">Add {pendingReference.template.name}</h2><p>Add an editable copy beside the existing diagram in {diagram.title}.</p>
+      {cloneError && <p role="alert">{cloneError}</p>}
+      <div className={styles.modalActions}><Button variant="tertiary" onClick={clearReferenceClone}>Cancel</Button><Button onClick={cloneIntoCanvas}>Add to canvas</Button></div>
+    </div></div>}
     {showSaveGate && <div className={styles.modalBackdrop} role="dialog" aria-modal="true" aria-labelledby="save-title"><div className={styles.modal}><LockKeyhole size={22} /><h2 id="save-title">Save your architecture</h2><p>Create a free workspace to preserve this diagram, its documentation and AI review. Your local draft remains intact if you cancel.</p><div className={styles.modalActions}><Button variant="tertiary" onClick={() => setShowSaveGate(false)}>Keep working locally</Button><ButtonLink href={`/sign-in?next=${encodeURIComponent(`/draft/${diagram.id}?migrate=1`)}`}>Continue to sign in</ButtonLink></div></div></div>}
-    {changePlan && <div className={styles.modalBackdrop} role="dialog" aria-modal="true" aria-labelledby="change-title"><div className={styles.modal}><Bot size={22} /><h2 id="change-title">Preview architecture change</h2><p>Nothing changes until you apply this preview. Applying creates one undoable transaction.</p><div className={styles.diff}><div className={styles.diffRow}><span>Components added</span><strong>+{changePlan.addedNodes.length}</strong></div><div className={styles.diffRow}><span>Components changed</span><strong>{changePlan.changedNodes.length}</strong></div><div className={styles.diffRow}><span>Components removed</span><strong>-{changePlan.removedNodeIds.length}</strong></div></div>{changePlan.warnings.map((warning) => <p key={warning}>{warning}</p>)}<div className={styles.modalActions}><Button variant="tertiary" onClick={() => setChangePlan(null)}>Cancel</Button><Button onClick={applyChangePlan}>Apply change</Button></div></div></div>}
+    {changePlan && <div className={styles.modalBackdrop} role="dialog" aria-modal="true" aria-labelledby="change-title"><div className={styles.modal}>
+      <Bot size={22} /><h2 id="change-title">Preview architecture change</h2><p>Review the proposed changes. You can undo them together after applying.</p>
+      <div className={styles.diff}>
+        {changePlan.addedNodes.length > 0 && <div className={styles.diffRow}><span>Components added</span><strong>{changePlan.addedNodes.length}</strong></div>}
+        {changePlan.changedNodes.length > 0 && <div className={styles.diffRow}><span>Components changed</span><strong>{changePlan.changedNodes.length}</strong></div>}
+        {changePlan.removedNodeIds.length > 0 && <div className={styles.diffRow}><span>Components removed</span><strong>{changePlan.removedNodeIds.length}</strong></div>}
+        {changePlan.addedConnectors.length > 0 && <div className={styles.diffRow}><span>Connections added</span><strong>{changePlan.addedConnectors.length}</strong></div>}
+        {removedConnectionCount > 0 && <div className={styles.diffRow}><span>Connections removed</span><strong>{removedConnectionCount}</strong></div>}
+      </div>
+      {changePlan.warnings.map((warning) => <p key={warning}>{warning}</p>)}
+      <div className={styles.modalActions}><Button variant="tertiary" onClick={() => setChangePlan(null)}>Cancel</Button><Button onClick={applyChangePlan}>Apply change</Button></div>
+    </div></div>}
   </div>;
 }
 

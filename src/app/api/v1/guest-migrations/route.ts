@@ -185,6 +185,9 @@ export async function persistArchitectureProject(request: Request, responseKey: 
       generation_request_id: originRequestId,
     });
     const { data, error } = await supabase.rpc(rpcName, rpcInput);
+    if (error?.code === "P0001" && error.message.includes("Architecture workspace limit")) {
+      throw new HttpError(409, "You’ve reached your plan’s saved architecture workspace limit. You can keep editing this browser draft.");
+    }
     if (error?.code === "22023" && error.message.includes("Idempotency")) {
       return NextResponse.json({ error: "Idempotency key conflict" }, { status: 409 });
     }

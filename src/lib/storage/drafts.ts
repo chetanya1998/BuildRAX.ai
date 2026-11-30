@@ -6,6 +6,7 @@ import { architectureIRSchema, migrateArchitectureIR, type ArchitectureIR } from
 import type { GenerationReceipt } from "@/lib/server/generation-receipt";
 import { diagramSchema, type Diagram } from "@/lib/domain/schema";
 import { traceabilityBundleSchema, type TraceabilityBundle } from "@/lib/intelligence/schema";
+import type { ReferenceView, ReferenceViews } from "@/lib/reference-design/architecture";
 
 export type StoredArchitectureArtifact = {
   ir: ArchitectureIR;
@@ -29,6 +30,7 @@ export type DraftRecord = {
   localRevision?: number;
   document?: string;
   generationOrigin?: GenerationOrigin;
+  referenceViews?: ReferenceViews;
 };
 
 // Keep the signed, original generation separate from the subsequently edited
@@ -139,11 +141,38 @@ function db() {
   return database;
 }
 
-export async function saveDraft(record: DraftRecord) {
+function validatedDraft(record: DraftRecord) {
   const validated = diagramSchema.parse(record.diagram);
   const architecture = record.architecture ? validateArchitecture(record.architecture) : undefined;
   const generationOrigin = record.generationOrigin ?? (architecture?.generationReceipt ? { diagram: validated, architecture } : undefined);
-  await db().drafts.put({ ...record, diagram: validated, architecture, generationOrigin, updatedAt: new Date().toISOString() });
+  return { ...record, diagram: validated, architecture, generationOrigin, updatedAt: new Date().toISOString() };
+}
+
+export async function saveDraft(record: DraftRecord) {
+  await db().drafts.put(validatedDraft(record));
+}
+
+export async function saveDraftPair(first: DraftRecord, second: DraftRecord) {
+  const drafts = [validatedDraft(first), validatedDraft(second)];
+  const database = db();
+  await database.transaction("rw", database.drafts, () => database.drafts.bulkPut(drafts));
+}
+
+export async function linkDraftView(currentId: string, companion: DraftRecord, view: ReferenceView) {
+  const candidate = validatedDraft(companion);
+  const database = db();
+  return database.transaction("rw", database.drafts, async () => {
+    const current = await database.drafts.get(currentId);
+    if (!current) return;
+    const existing = current.referenceViews?.[view];
+    if (existing && await database.drafts.get(existing)) return existing;
+    const referenceViews = view === "components"
+      ? { highLevel: currentId, components: candidate.id }
+      : { highLevel: candidate.id, components: currentId };
+    await database.drafts.add({ ...candidate, referenceViews });
+    await database.drafts.update(currentId, { referenceViews });
+    return candidate.id;
+  });
 }
 
 export async function loadDraft(id: string) {

@@ -15,6 +15,7 @@ const navigation = [
   ["How it works", "/how-it-works"],
   ["Templates", "/templates"],
   ["Case studies", "/case-studies"],
+  ["System Design", "/system-design"],
   ["Pricing", "/#pricing"],
 ] as const;
 

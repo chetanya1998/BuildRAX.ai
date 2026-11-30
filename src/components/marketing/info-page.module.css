@@ -1,11 +1,11 @@
 .page { width: var(--home-width); margin: 0 auto; padding-bottom: clamp(40px, 6vw, 75px); }
 .hero { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr); gap: clamp(26px, 6vw, 82px); align-items: center; padding: clamp(44px, 7vw, 88px) 0 clamp(38px, 6vw, 70px); }
-.hero h1 { margin: 0 0 18px; font-size: clamp(40px, 6vw, 72px); font-weight: 650; line-height: .99; letter-spacing: -.07em; text-wrap: balance; }
+.hero h1 { margin: 0 0 16px; font-size: clamp(38px, 6vw, 72px); font-weight: 650; line-height: 1.1; letter-spacing: -.06em; }
 .hero p, .next p { margin: 0 0 18px; color: var(--text-secondary); font-size: 16px; max-width: 53ch; }
 .hero a, .next a { border-radius: 9px; }
 .hero a { background: var(--accent); color: #172014; }
 .example { padding: clamp(18px, 3vw, 30px); border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); }
-.example h2, .guide > h2, .next h2 { margin: 0; font-size: clamp(22px, 3vw, 32px); letter-spacing: -.045em; }
+.example h2, .guide > h2, .next h2 { margin: 0; font-size: clamp(22px, 3vw, 32px); line-height: 1.14; letter-spacing: -.042em; }
 .example h2 { font-size: 22px; }
 .example dl { margin: 14px 0 0; }
 .example dl > div { display: grid; grid-template-columns: minmax(88px, .6fr) minmax(0, 1.4fr); gap: 10px; padding: 12px 0; border-top: 1px solid var(--border); font-size: 14px; }

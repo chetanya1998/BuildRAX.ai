@@ -3,15 +3,19 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
+import { captureProductEvent } from "@/lib/analytics/product";
 import { deleteDraft, loadDraft, type DraftRecord } from "@/lib/storage/drafts";
 import { ArchitectureEditor } from "./architecture-editor";
+import type { ProjectReference } from "@/lib/reference-design/library";
 import { persistPrivateDocumentImages, persistPrivatePresentationImages } from "@/lib/storage/private-assets";
 import { architectureIRFromDiagram, canonicalSha256, createArchitectureSnapshot, presentationFromDiagram } from "@/lib/architecture-ir/snapshot";
 import styles from "./loader.module.css";
 
-export function DraftLoader({ draftId, migrate = false, startPreview = false }: { draftId: string; migrate?: boolean; startPreview?: boolean }) {
+export function DraftLoader({ draftId, migrate = false, startPreview = false, pendingReference }: { draftId: string; migrate?: boolean; startPreview?: boolean; pendingReference?: ProjectReference }) {
   const [draft, setDraft] = useState<DraftRecord | null | undefined>(undefined);
   const [migrationMessage, setMigrationMessage] = useState("");
+  const [migrationFailed, setMigrationFailed] = useState(false);
+  const [migrationAttempt, setMigrationAttempt] = useState(0);
   const [loadError, setLoadError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const router = useRouter();
@@ -26,6 +30,7 @@ export function DraftLoader({ draftId, migrate = false, startPreview = false }: 
     let cancelled = false;
     async function persistGuestDraft() {
       setMigrationMessage("Saving your local architecture to your workspace…");
+      setMigrationFailed(false);
       try {
         const currentArchitecture = currentDraft.architecture ?? {
           ir: architectureIRFromDiagram(currentDraft.diagram, undefined, "legacy-migration"),
@@ -82,17 +87,27 @@ export function DraftLoader({ draftId, migrate = false, startPreview = false }: 
           }
         }
         await deleteDraft(draftId);
-        if (!cancelled) router.replace(`/projects/${body.migration.project_id}/canvas`);
+        if (!cancelled) {
+          captureProductEvent("guest_draft_saved");
+          router.replace(`/projects/${body.migration.project_id}/canvas`);
+        }
       } catch (error) {
-        if (!cancelled) setMigrationMessage(error instanceof Error ? error.message : "Your draft is still safe in this browser. Please try again.");
+        if (!cancelled) {
+          setMigrationFailed(true);
+          setMigrationMessage(error instanceof Error ? error.message : "Your draft is still safe in this browser. Please try again.");
+        }
       }
     }
     void persistGuestDraft();
     return () => { cancelled = true; };
-  }, [draft, draftId, migrate, router]);
+  }, [draft, draftId, migrate, migrationAttempt, router]);
   if (loadError) return <div className={styles.state} role="alert"><strong>Browser storage could not be read.</strong><p>Your draft has not been deleted. Allow browser storage, then retry.</p><button onClick={() => setAttempt((value) => value + 1)}>Retry opening draft</button></div>;
   if (draft === undefined) return <div className={styles.state}><span className={styles.spinner} /><strong>Recovering your local architecture…</strong><p>The diagram remains in this browser until you choose to save it.</p></div>;
-  if (migrate && migrationMessage) return <div className={styles.state}><span className={styles.spinner} /><strong>{migrationMessage}</strong><p>Your browser copy is retained until the workspace migration succeeds.</p>{migrationMessage.includes("safe") && <ButtonLink href={`/draft/${draftId}`}>Return to local draft</ButtonLink>}</div>;
+  if (migrate && migrationMessage) return <div className={styles.state} role={migrationFailed ? "alert" : "status"}>
+    {!migrationFailed && <span className={styles.spinner} />}<strong>{migrationMessage}</strong>
+    <p>Your browser copy is retained until the workspace migration succeeds.</p>
+    {migrationFailed && <><button type="button" onClick={() => setMigrationAttempt((value) => value + 1)}>Retry saving</button><ButtonLink href={`/draft/${draftId}`}>Return to local draft</ButtonLink></>}
+  </div>;
   if (draft === null) return <div className={styles.state}><strong>This local draft is not available.</strong><p>It may belong to another browser or have been cleared.</p><ButtonLink href="/start">Create a new architecture</ButtonLink></div>;
-  return <ArchitectureEditor initialDiagram={draft.diagram} initialIR={draft.architecture?.ir} initialTraceability={draft.architecture?.traceability} initialIrVersion={draft.architecture?.irVersion} startPreview={startPreview} />;
+  return <ArchitectureEditor initialDiagram={draft.diagram} initialIR={draft.architecture?.ir} initialTraceability={draft.architecture?.traceability} initialIrVersion={draft.architecture?.irVersion} initialDocument={draft.document} startPreview={startPreview} referenceViews={draft.referenceViews} pendingReference={pendingReference} />;
 }

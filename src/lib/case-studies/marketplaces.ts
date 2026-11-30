@@ -9,6 +9,8 @@ export const marketplaceStudies = [
     sources: [
       ["Uber Engineering · Fulfillment platform", "https://www.uber.com/us/en/blog/fulfillment-platform-rearchitecture/"],
       ["Uber Engineering · H3 geospatial indexing", "https://www.uber.com/us/en/blog/h3/"],
+      ["Uber Engineering · Rider app architecture", "https://www.uber.com/gb/en/blog/new-rider-app-architecture/"],
+      ["Uber Engineering · Driver app in RIBs", "https://www.uber.com/qa/en/blog/driver-app-ribs-architecture/"],
     ],
     columns: [
       [["rider", "mobile-app", "Rider app"], ["driver", "mobile-app", "Driver app"]],

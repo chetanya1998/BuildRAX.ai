@@ -1,0 +1,8 @@
+.wrapper { position: relative; }
+.wrapper > button { border-radius: 8px; }
+.picker { position: absolute; z-index: 15; top: calc(100% + 8px); right: 0; width: min(260px, calc(100vw - 40px)); padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
+.picker > div { display: grid; gap: 4px; max-height: 280px; overflow: auto; margin-top: 6px; }
+.picker p, .picker span { color: var(--text-secondary); font-size: 13px; }
+.picker a { display: flex; border-radius: 6px; min-height: 36px; align-items: center; padding: 5px 8px; }
+.picker a:hover { background: var(--surface-subtle); }
+@media (max-width: 560px) { .picker { left: 0; right: auto; } }

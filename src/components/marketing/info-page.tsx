@@ -2,6 +2,7 @@ import { ArrowRight, FileText, GitBranch, Layers3, LockKeyhole, Monitor, ShieldC
 import { LandingHeader } from "@/components/landing/landing-header";
 import homeStyles from "@/components/landing/home.module.css";
 import { ButtonLink } from "@/components/ui/button";
+import { MarginNote } from "@/components/landing/margin-note";
 import styles from "./info-page.module.css";
 
 const workflow = [
@@ -22,7 +23,8 @@ export function InfoPage({ page }: { page: "how-it-works" | "security" }) {
     <a href="#main" className="skip-link">Skip to content</a>
     <LandingHeader />
     <main id="main" className={styles.page}>
-      <section className={styles.hero}>
+      <section className={`${styles.hero} ${homeStyles.pageHeading}`}>
+        <MarginNote>{security ? "Private" : "Workflow"}</MarginNote>
         <div>
           <h1>{security ? "Security in BuildRAX" : "From idea to editable architecture"}</h1>
           <p>{security ? "See where guest drafts are stored, how access works for saved projects, and what to review before sharing." : "Follow a system from its first prompt through the canvas to a brief your coding agent can use."}</p>

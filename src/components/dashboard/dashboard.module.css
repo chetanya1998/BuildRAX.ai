@@ -7,7 +7,7 @@
 .sectionHeading span { color: var(--text-muted); font-size: 12px; }
 .headline { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 30px; gap: 20px; }
 .headline span { color: var(--text-secondary); font-size: 13px; }
-.headline h1 { margin: 8px 0 0; font-size: 44px; letter-spacing: -.05em; }
+.headline h1 { margin: 8px 0 0; font-size: clamp(32px, 5vw, 44px); line-height: 1.12; letter-spacing: -.05em; }
 .notice { margin-bottom: 20px; padding: 13px 15px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text-secondary); font-size: 12px; }
 .notificationStack { display: grid; gap: 10px; margin: 0 0 24px; }
 .archiveNotice { display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
