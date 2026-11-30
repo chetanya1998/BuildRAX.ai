@@ -78,7 +78,7 @@ $$;
 create function public.enforce_generation_credit() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
-  if new.mode = 'provider' then perform public.assert_ai_credit(new.user_id); end if;
+  if new.mode = 'provider' and new.user_id is not null then perform public.assert_ai_credit(new.user_id); end if;
   return new;
 end;
 $$;
@@ -103,10 +103,19 @@ create function public.create_credit_generation_job(
   subject_request_limit integer, workspace_request_limit integer, window_seconds integer, queue_limit integer
 )
 returns table(job_id uuid, job_status text, job_progress integer, retry_after_seconds integer)
-language sql security definer set search_path = '' as $$
-  select * from public.create_generation_job(target_subject, target_user, target_workspace, idempotency,
+language plpgsql security definer set search_path = '' as $$
+begin
+  if generation_mode = 'provider' and target_user is null then
+    raise exception 'An account is required' using errcode = '42501';
+  end if;
+  if (generation_mode = 'provider' and estimated_cost_units is distinct from 1)
+    or (generation_mode = 'deterministic' and estimated_cost_units is distinct from 0) then
+    raise exception 'Invalid generation cost' using errcode = '22023';
+  end if;
+  return query select * from public.create_generation_job(target_subject, target_user, target_workspace, idempotency,
     request_checksum, request_payload, generation_mode, estimated_cost_units, subject_request_limit,
     workspace_request_limit, window_seconds, queue_limit);
+end;
 $$;
 
 revoke execute on function public.account_plan(uuid), public.account_usage(uuid), public.enforce_workspace_project_limit(),
