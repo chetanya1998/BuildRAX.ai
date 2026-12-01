@@ -5,16 +5,17 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { captureProductEvent } from "@/lib/analytics/product";
-import { architectureIRFromDiagram, presentationFromDiagram } from "@/lib/architecture-ir/snapshot";
 import type { DiagramTemplate } from "@/lib/domain/templates";
+import type { ReferenceView } from "@/lib/reference-design/architecture";
 import { useHydrated } from "@/lib/ui/use-hydrated";
-import { saveDraft } from "@/lib/storage/drafts";
 
-export function TemplateLaunchButton({ template, label = "Use template", document, preview = false }: {
+export function TemplateLaunchButton({ template, label = "Use template", document, preview = false, view, variant }: {
   template: DiagramTemplate;
   label?: string;
   document?: string;
   preview?: boolean;
+  view?: ReferenceView;
+  variant?: "primary" | "secondary" | "tertiary";
 }) {
   const router = useRouter();
   const [opening, setOpening] = useState(false);
@@ -26,20 +27,11 @@ export function TemplateLaunchButton({ template, label = "Use template", documen
     setOpening(true);
     setError(false);
     try {
-      const diagram = structuredClone(template.diagram);
-      const now = new Date().toISOString();
-      diagram.id = crypto.randomUUID();
-      diagram.createdAt = now;
-      diagram.updatedAt = now;
-      diagram.version = 1;
-      const ir = architectureIRFromDiagram(diagram, undefined, "deterministic-template");
-      ir.intent.summary = template.description;
-      ir.provenance.templateId = template.id;
-      const architecture = { ir, irVersion: 1, presentation: presentationFromDiagram(diagram) };
-      await saveDraft({ id: diagram.id, diagram, architecture, document, prompt: template.description, status: "ready", createdAt: now, updatedAt: now });
-      try { sessionStorage.setItem("buildrax-active-draft", diagram.id); } catch { /* The draft is already saved. */ }
-      captureProductEvent("template_opened");
-      router.push(`/draft/${diagram.id}${preview ? "?preview=1" : ""}`);
+      const { createTemplateDraft } = await import("@/lib/reference-design/draft");
+      const id = await createTemplateDraft(template, document, view);
+      try { sessionStorage.setItem("buildrax-active-draft", id); } catch { /* The draft is already saved. */ }
+      captureProductEvent(template.id.startsWith("system-design/") ? "pattern_opened" : "template_opened");
+      router.push(`/draft/${id}${preview ? "?preview=1" : ""}`);
     } catch {
       setOpening(false);
       setError(true);
@@ -47,7 +39,7 @@ export function TemplateLaunchButton({ template, label = "Use template", documen
   }
 
   return <div>
-    <Button onClick={openTemplate} disabled={opening || !hydrated}>{opening ? "Opening canvas…" : <>{label} <ArrowRight size={15} /></>}</Button>
+    <Button variant={variant} onClick={openTemplate} disabled={opening || !hydrated}>{opening ? "Opening canvas…" : <>{label} <ArrowRight size={15} /></>}</Button>
     {error && <p role="alert">The draft couldn’t be saved on this device. Try opening it again.</p>}
   </div>;
 }

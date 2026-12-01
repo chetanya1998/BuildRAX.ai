@@ -60,6 +60,8 @@ export const nodeCatalog: CatalogItem[] = [
   { semanticType: "kiosk", name: "Kiosk", category: "client", shortCode: "KS", description: "Dedicated terminal for shared or public interactions.", defaultProtocols: ["HTTPS"] },
   { semanticType: "browser-extension", name: "Browser Extension", category: "client", shortCode: "BX", description: "Browser add-on that reads or extends page interactions.", defaultProtocols: ["HTTPS", "WebExtensions"] },
 
+  { semanticType: "local-data-store", name: "Local Data Store", category: "client", shortCode: "LDS", description: "Stores an app’s data on the same device for fast and offline access.", defaultProtocols: ["Local storage"] },
+
   // Networking
   { semanticType: "reverse-proxy", name: "Reverse Proxy", category: "networking", shortCode: "RP", description: "Forwards inbound requests to upstream services.", defaultProtocols: ["HTTPS", "TCP"] },
   { semanticType: "ingress-controller", name: "Ingress Controller", category: "networking", shortCode: "ING", description: "Applies host and path routing at a cluster boundary.", defaultProtocols: ["HTTPS", "HTTP"] },

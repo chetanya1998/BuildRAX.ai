@@ -15,9 +15,10 @@
   --diagram-dot: #bacabc;
   --diagram-wire: #728d77;
   --diagram-ink: #395d42;
+  --page-dot: color-mix(in srgb, var(--diagram-wire) 19%, transparent);
   --home-width: min(1160px, calc(100% - 64px));
   --display: "Space Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
-  background: var(--bg);
+  background: radial-gradient(circle, var(--page-dot) .7px, transparent 1px) center top / 20px 20px, var(--bg);
   color: var(--text);
   font-family: "DM Sans Variable", ui-sans-serif, system-ui, sans-serif;
   min-height: 100vh;
@@ -42,19 +43,44 @@
 }
 
 .home h1, .home h2, .home h3 { font-family: var(--display); }
+.home h1 { text-wrap: balance; }
+.home h2 { text-wrap: pretty; }
+.pageHeading { position: relative; }
+.marginNote { display: none; }
+@media (min-width: 1080px) {
+  .marginNote { display: block; position: absolute; inset: 16px 9px auto auto; pointer-events: none; color: var(--text-muted); opacity: .64; font: 550 23px/1 var(--font-hand); transform: rotate(-9deg); }
+}
 .home :focus-visible { outline: 2px solid #5b783b; outline-offset: 4px; }
 :global([data-theme="dark"]) .home :focus-visible { outline-color: var(--accent); }
 
 .hero {
+  --hero-glow: #d8eab5;
+  position: relative;
+  isolation: isolate;
   width: var(--home-width);
   margin: 0 auto;
   padding: clamp(44px, 5.5vw, 76px) 0 clamp(42px, 6vw, 76px);
+}
+:global([data-theme="dark"]) .hero { --hero-glow: #638a3b; }
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0 -14px;
+  pointer-events: none;
+  z-index: -1;
+  background: radial-gradient(ellipse 68% 56% at 62% 57%, var(--hero-glow), transparent 86%);
+  opacity: .24;
+  transition: opacity 260ms ease-out;
+}
+.hero:has(textarea:focus)::after { opacity: .54; }
+@media (hover: hover) {
+  .hero:has(textarea:hover)::after { opacity: .54; }
 }
 .hero h1 {
   margin: 0;
   font-size: clamp(44px, 5.4vw, 76px);
   font-weight: 650;
-  line-height: .99;
+  line-height: 1.06;
   letter-spacing: -.079em;
 }
 .hero h1 > span { display: inline-block; overflow: clip; padding: 0 .08em .105em 0; }
@@ -118,8 +144,8 @@
 
 .workflow, .mcpSection, .templateSection, .securitySection, .pricingSection, .finalCall, .footer { width: var(--home-width); margin-inline: auto; }
 .workflow { padding: 28px 0 70px; border-top: 1px solid var(--border); }
-.home h2 { margin: 0; font-size: clamp(32px, 4vw, 55px); line-height: 1.04; letter-spacing: -.065em; font-weight: 650; }
-.workflow > h2 { margin-bottom: 24px; font-size: clamp(25px, 2.8vw, 36px); }
+.home :where(.workflow, .mcpSection, .templateSection, .securitySection, .pricingSection, .finalCall) h2 { margin: 0; font-size: clamp(29px, 4vw, 55px); line-height: 1.1; letter-spacing: -.058em; font-weight: 650; }
+.home .workflow > h2 { margin-bottom: 24px; font-size: clamp(25px, 2.8vw, 36px); }
 .workflowBody { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: clamp(32px, 6vw, 80px); }
 .workflowBody > figure { display: flex; flex-direction: column; }
 .workflowBody .diagram { flex: 1; }
@@ -193,4 +219,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .hero h1 > span > span, .connector::after, .branch::after { animation: none; }
+  .hero::after { transition: none; }
 }

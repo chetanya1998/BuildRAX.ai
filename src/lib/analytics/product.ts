@@ -5,8 +5,8 @@ export const preferenceKey = "buildrax-analytics-consent";
 export const preferenceEvent = "buildrax-analytics-preference";
 const sessionKey = "buildrax-analytics-session";
 
-type Page = "home" | "templates" | "case-studies" | "case-study" | "how-it-works" | "sign-in" | "workspace" | "canvas";
-type ProductEvent = [event: "page_viewed", page: Page] | [event: "email_link_requested" | "oauth_selected" | "generation_requested" | "generation_completed" | "template_opened" | "mcp_exported"];
+type Page = "home" | "templates" | "case-studies" | "case-study" | "system-design" | "design-pattern" | "how-it-works" | "sign-in" | "workspace" | "canvas";
+type ProductEvent = [event: "page_viewed", page: Page] | [event: "email_code_requested" | "email_code_verified" | "generation_requested" | "generation_completed" | "template_opened" | "pattern_opened" | "pattern_inserted" | "pattern_preview_completed" | "guest_draft_saved" | "mcp_exported"];
 
 export function analyticsConsent() {
   if (typeof window === "undefined") return false;
@@ -40,10 +40,12 @@ export function analyticsPage(path: string): Page | undefined {
     case "/": return "home";
     case "/templates": return "templates";
     case "/case-studies": return "case-studies";
+    case "/system-design": return "system-design";
     case "/how-it-works": return "how-it-works";
     case "/sign-in": return "sign-in";
     case "/dashboard": return "workspace";
   }
   if (path.startsWith("/case-studies/")) return "case-study";
+  if (path.startsWith("/system-design/")) return "design-pattern";
   if (path.startsWith("/draft/") || /^\/projects\/[^/]+\/canvas$/.test(path)) return "canvas";
 }

@@ -1,6 +1,7 @@
 import { createConnector, createDiagram, createNode } from "@/lib/domain/factory";
 import { diagramSchema, type Connector } from "@/lib/domain/schema";
 import type { DiagramTemplate } from "@/lib/domain/templates";
+import { caseDesignHighlights } from "./design-highlights";
 
 export const studyCategories = ["Marketplaces", "Team collaboration", "Business platforms", "Developer infrastructure"] as const;
 
@@ -70,6 +71,9 @@ export function caseStudyNotes(study: CaseStudy, feature?: StudyFeature) {
       handoffs.map(([from, to, , action], index) => `${index + 1}. ${names.get(from)} → ${names.get(to)}. ${action}.`).join("\n"),
       `**Result**\n\n${result}`,
     ]),
+    ...(!feature ? ["## Design highlights", ...caseDesignHighlights(study).map(({ title, mechanism, takeaway, source, inferred }) =>
+      `- **${title}** (${inferred ? "Reference design" : "Publicly documented"}). ${mechanism} **Apply it.** ${takeaway}${source ? ` [${source[0]}](${source[1]})` : ""}`,
+    )] : []),
     "## Design trade-off", study.tradeoff,
     "## Public sources", study.evidence,
     ...study.sources.map(([title, url]) => `${title}\n${url}`),

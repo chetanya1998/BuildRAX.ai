@@ -6,7 +6,7 @@ import { createDiagram, createNode } from "./factory";
 import { diagramSchema } from "./schema";
 
 it("creates and exports a typed canvas node for every library entry", () => {
-  expect(nodeCatalog).toHaveLength(78);
+  expect(nodeCatalog).toHaveLength(79);
   expect(catalogByType.size).toBe(nodeCatalog.length);
   const nodes = nodeCatalog.map((item, index) => {
     const node = createNode(item.semanticType, item.semanticType, item.name, index * 12, 0);

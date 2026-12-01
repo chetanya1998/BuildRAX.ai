@@ -2,14 +2,17 @@ import { ArrowDown, ArrowDownRight, ArrowRight, BracketsCurly, Browser, Code, Da
 import Link from "next/link";
 import { StartExperience } from "@/components/start/start-experience";
 import { FeaturedCaseStudies } from "@/components/case-studies/study-cards";
+import { FeaturedPatterns } from "@/components/system-design/featured-patterns";
 import { TemplateLaunchButton } from "@/components/templates/template-launch-button";
 import { Brand } from "@/components/ui/brand";
 import { ButtonLink } from "@/components/ui/button";
 import { AnalyticsPreference } from "@/components/analytics/product-analytics";
-import { plans } from "@/lib/billing/plans";
+import type { PlanPolicy } from "@/lib/billing/plans";
 import { getTemplate, templates } from "@/lib/domain/templates";
 import { mcpAgents } from "@/lib/mcp/architecture-server";
 import { LandingHeader } from "./landing-header";
+import { MarginNote } from "./margin-note";
+import { AccountUsageSummary } from "@/components/ui/account-usage";
 import styles from "./home.module.css";
 
 const steps = [
@@ -49,17 +52,19 @@ function ArchitecturePreview() {
   </figure>;
 }
 
-export function LandingPage({ authenticated, template }: { authenticated: boolean; template?: string }) {
+export function LandingPage({ authenticated, template, pricing }: { authenticated: boolean; template?: string; pricing: PlanPolicy[] }) {
   return <div className={styles.home}>
     <a href="#main" className="skip-link">Skip to content</a>
     <LandingHeader startHref="#design" />
     <main id="main">
       <section className={styles.hero} id="design">
+        <MarginNote>Compose</MarginNote>
         <div className={styles.heroCopy}>
           <h1><span><span>Design the system.</span></span>{" "}<span><span>Then build it.</span></span></h1>
           <p>Turn a prompt into an editable architecture your coding agent can build from.</p>
         </div>
         <StartExperience key={template} initialTemplate={template} authenticated={authenticated} />
+        {authenticated && <AccountUsageSummary />}
       </section>
 
       <section className={styles.workflow} id="product" aria-labelledby="workflow-title">
@@ -74,6 +79,8 @@ export function LandingPage({ authenticated, template }: { authenticated: boolea
           <ArchitecturePreview />
         </div>
       </section>
+
+      <FeaturedPatterns />
 
       <section className={styles.mcpSection} id="mcp-connector" aria-labelledby="mcp-title" tabIndex={-1}>
         <div className={styles.mcpCopy}>
@@ -127,10 +134,11 @@ export function LandingPage({ authenticated, template }: { authenticated: boolea
 
       <section id="pricing" className={styles.pricingSection} aria-labelledby="pricing-title">
         <h2 id="pricing-title">Pricing</h2>
+        <p>AI generation and AI change requests each use one credit. Your balance refreshes monthly.</p>
         <div className={styles.planGrid}>
-          {Object.values(plans).map((plan) => <article key={plan.id} className={styles.plan}>
+          {pricing.map((plan) => <article key={plan.id} className={styles.plan}>
             <h3>{plan.name}</h3><p className={styles.price}><strong>{plan.price}</strong><span> / month</span></p>
-            <ul><li>{plan.monthlyGenerations} AI architecture generations per month</li><li>Editable canvases and private workspace projects</li><li>Implementation briefs and MCP export</li></ul>
+            <ul><li>{plan.monthlyCredits.toLocaleString("en-US")} AI credits per month</li><li>{plan.projectLimit === null ? "Unlimited saved architecture workspaces" : `${plan.projectLimit} saved architecture workspaces`}</li><li>Implementation briefs and MCP export</li></ul>
             {plan.id === "free" ? <ButtonLink href={authenticated ? "/dashboard" : "/sign-in?mode=signup"}>{authenticated ? "Open workspace" : "Create free account"}</ButtonLink> : <a className={styles.textLink} href="mailto:hello@buildrax.ai?subject=BuildRAX%20Pro%20access">Request Pro access <ArrowRight size={15} aria-hidden="true" /></a>}
           </article>)}
         </div>
@@ -144,7 +152,7 @@ export function LandingPage({ authenticated, template }: { authenticated: boolea
 
     <footer className={styles.footer}>
       <Brand />
-      <nav aria-label="Footer"><Link href="/how-it-works">How it works</Link><Link href="/case-studies">Case studies</Link><Link href="#security">Security &amp; privacy</Link><Link href="/dashboard">Projects</Link><a href="mailto:hello@buildrax.ai">Contact</a></nav>
+      <nav aria-label="Footer"><Link href="/how-it-works">How it works</Link><Link href="/case-studies">Case studies</Link><Link href="/system-design">System Design</Link><Link href="#security">Security &amp; privacy</Link><Link href="/dashboard">Projects</Link><a href="mailto:hello@buildrax.ai">Contact</a></nav>
       <span>© 2026 BuildRAX</span>
     </footer>
   </div>;

@@ -1,14 +1,18 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
-test("scrolls to the template selected on the home page", async ({ page }) => {
+test("scrolls to the template selected on the home page", async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await page.locator('a[href="/templates#event-driven"]').click();
+  const template = page.locator('a[href="/templates#event-driven"]');
+  if (testInfo.project.name === "mobile") await template.tap();
+  else await template.click();
   await expect(page).toHaveURL(/\/templates#event-driven$/);
   await expect(page.locator("#event-driven")).toBeInViewport();
 });
 
 test("keeps the header focused and opens MCP from the landing workflow", async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const mobile = testInfo.project.name === "mobile";
   const navigation = page.getByRole("navigation", { name: mobile ? "Mobile navigation" : "Primary", exact: true });
   const openMenu = async () => { if (mobile) await page.getByRole("button", { name: "Open navigation" }).click(); };
@@ -16,10 +20,10 @@ test("keeps the header focused and opens MCP from the landing workflow", async (
   if (!mobile) await page.setViewportSize({ width: 1121, height: 820 });
   await page.goto("/case-studies");
   await openMenu();
-  await expect(navigation.getByRole("link")).toHaveText(["Home", "How it works", "Templates", "Case studies", "Pricing"]);
+  await expect(navigation.getByRole("link")).toHaveText(["Home", "How it works", "Templates", "Case studies", "System Design", "Pricing"]);
   await navigation.getByRole("link", { name: "Pricing", exact: true }).click();
   await expect(page).toHaveURL(/\/#pricing$/);
-  await expect(page.getByRole("region", { name: "Pricing" }).getByText("100 AI architecture generations per month")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Pricing" }).getByText("100 AI credits per month", { exact: true })).toBeVisible();
 
   await openMenu();
   await navigation.getByRole("link", { name: "Home", exact: true }).click();
@@ -28,10 +32,13 @@ test("keeps the header focused and opens MCP from the landing workflow", async (
   await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
   if (!mobile) {
     const workflow = page.getByRole("region", { name: "From prompt to implementation" });
-    const steps = await workflow.getByRole("article").first().locator("..").boundingBox();
-    const example = await workflow.getByRole("figure").boundingBox();
-    expect(Math.abs(steps!.y - example!.y)).toBeLessThan(2);
-    expect(Math.abs(steps!.height - example!.height)).toBeLessThan(2);
+    const { top, height } = await workflow.evaluate((section) => {
+      const steps = section.querySelector("article")!.parentElement!.getBoundingClientRect();
+      const example = section.querySelector("figure")!.getBoundingClientRect();
+      return { top: Math.abs(steps.top - example.top), height: Math.abs(steps.height - example.height) };
+    });
+    expect(top).toBeLessThan(2);
+    expect(height).toBeLessThan(2);
   }
   await openMenu();
   await expect(navigation.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
@@ -50,7 +57,7 @@ test("keeps the header focused and opens MCP from the landing workflow", async (
 
 test("connects a coding agent from Handoff with a real MCP snapshot", async ({ page }) => {
   await page.goto("/case-studies/notion");
-  await page.getByRole("button", { name: "Open full architecture" }).click();
+  await page.getByRole("button", { name: "Edit a copy", exact: true }).click();
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await page.getByRole("button", { name: "Handoff" }).click();
   const handoff = page.getByRole("complementary", { name: "Handoff to coding agent" });
@@ -91,7 +98,7 @@ test("light and dark themes update diagram previews and information panels", asy
   await page.goto("/templates");
   await expect(page.getByRole("group", { name: "Sample architecture flow" }).first()).toHaveCSS("background-color", "rgb(237, 242, 235)");
   await page.goto("/case-studies/notion");
-  await expect(page.getByRole("region", { name: "System overview" }).getByRole("figure")).toHaveCSS("background-color", "rgb(237, 242, 235)");
+  await expect(page.getByRole("region", { name: /High-level architecture map/ })).toHaveCSS("background-color", "rgb(237, 242, 235)");
   await page.goto("/how-it-works");
   await expect(page.getByRole("complementary", { name: "Example architecture workflow" })).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await page.goto("/security");

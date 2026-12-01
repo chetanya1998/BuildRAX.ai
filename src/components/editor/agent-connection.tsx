@@ -10,7 +10,7 @@ import styles from "./editor.module.css";
 type Props = {
   diagramId: string;
   version: number;
-  getSnapshot: () => Parameters<typeof createArchitectureMcpServer>[0];
+  getSnapshot: () => Parameters<typeof createArchitectureMcpServer>[0] | Promise<Parameters<typeof createArchitectureMcpServer>[0]>;
 };
 
 export function AgentConnection({ diagramId, version, getSnapshot }: Props) {
@@ -18,6 +18,7 @@ export function AgentConnection({ diagramId, version, getSnapshot }: Props) {
   const [shell, setShell] = useState<McpShell>("posix");
   const [filePath, setFilePath] = useState("");
   const [message, setMessage] = useState("");
+  const [downloading, setDownloading] = useState(false);
   const server = "buildrax-" + diagramId.replace(/[^a-z0-9]/gi, "").slice(0, 8).toLowerCase();
   const fileName = server + "-v" + version + "-mcp.mjs";
   const cli = agent === "claude" || agent === "codex";
@@ -36,14 +37,15 @@ export function AgentConnection({ diagramId, version, getSnapshot }: Props) {
     }
   }
 
-  function download() {
+  async function download() {
+    setDownloading(true);
     try {
-      downloadText(createArchitectureMcpServer(getSnapshot()), fileName, "text/javascript");
+      downloadText(createArchitectureMcpServer(await getSnapshot()), fileName, "text/javascript");
       captureProductEvent("mcp_exported");
       setMessage("MCP server downloaded.");
     } catch {
       setMessage("This architecture could not be exported. Try the implementation brief.");
-    }
+    } finally { setDownloading(false); }
   }
 
   return <details className={styles.agentConnection}>
@@ -55,7 +57,7 @@ export function AgentConnection({ diagramId, version, getSnapshot }: Props) {
     <ol className={styles.agentSteps}>
       <li>
         <p>Download the server file. It runs locally with Node.js and contains a copy of this architecture and its notes.</p>
-        <button className={styles.topButton} onClick={download}><Download size={15} /> Download MCP server</button>
+        <button className={styles.topButton} onClick={() => void download()} disabled={downloading}><Download size={15} /> {downloading ? "Preparing MCP server…" : "Download MCP server"}</button>
       </li>
       <li>
         <p>{instruction}</p>

@@ -1,7 +1,6 @@
 import "server-only";
 
 import { canonicalSha256 } from "@/lib/architecture-ir/snapshot";
-import { plans } from "@/lib/billing/plans";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { HttpError } from "@/lib/server/http";
 import type { RequestIdentity } from "@/lib/server/request-identity";
@@ -42,12 +41,12 @@ export async function createGenerationJob(options: {
     window_seconds: 600,
     queue_limit: boundedEnvironmentInteger("GENERATION_QUEUE_CAPACITY", 100, 1, 10_000),
   };
-  let { data, error } = await admin.rpc("create_distribution_generation_job", { ...args, free_monthly_limit: plans.free.monthlyGenerations, pro_monthly_limit: plans.pro.monthlyGenerations });
+  let { data, error } = await admin.rpc("create_credit_generation_job", args);
   // The staged migration may be absent in a developer's database.
   if (error?.code === "PGRST202" && process.env.NODE_ENV !== "production" && options.mode === "deterministic") ({ data, error } = await admin.rpc("create_generation_job", args));
   if (error?.code === "P0001") {
     const retry = error.message.match(/:(\d+)$/)?.[1] ?? "60";
-    const message = /monthly/i.test(error.message) ? "You’ve reached your plan’s monthly AI generation limit. Your allowance resets at the start of the next month (UTC)." : error.message.includes("queue") ? "Generation capacity is full. Retry shortly." : "Generation rate limit reached. Try again later.";
+    const message = /monthly/i.test(error.message) ? "You’ve used your monthly AI credits. Your balance resets at the start of the next month (UTC)." : error.message.includes("queue") ? "Generation capacity is full. Retry shortly." : "Generation rate limit reached. Try again later.";
     throw new HttpError(429, message, { "retry-after": retry });
   }
   if (error?.code === "PGRST202") throw new HttpError(503, "Generation protection is temporarily unavailable.", { "retry-after": "30" });
