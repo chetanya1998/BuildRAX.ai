@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { nodeCatalog } from "../../src/lib/domain/catalog";
 import { openCanvasMenu } from "./canvas-actions";
 import { generateAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
 
@@ -423,7 +424,7 @@ test("components command palette filters, handles empty results, and supports ke
   await page.getByLabel("Open semantic components").click();
   const palette = page.getByRole("complementary", { name: "Semantic components" });
   await expect(palette).toBeVisible();
-  await expect(palette.getByText("78 available")).toBeVisible();
+  await expect(palette.getByText(`${nodeCatalog.length} available`, { exact: true })).toBeVisible();
   await palette.getByRole("button", { name: /Filter Data components/i }).click();
   await expect(palette.getByText("Vector Database", { exact: true })).toBeVisible();
   await expect(palette.getByText("Web Browser", { exact: true })).toHaveCount(0);
@@ -441,7 +442,10 @@ test("components command palette filters, handles empty results, and supports ke
   await search.press("Enter");
   await expect(page.getByRole("status")).toContainText("Click the canvas to place Dead-Letter Queue.");
   await page.locator(".react-flow__pane").click({ position: { x: 85, y: 105 } });
-  await expect(page.getByText("Dead-Letter Queue", { exact: true })).toBeVisible();
+  const addedQueue = page.locator(".react-flow__node-semantic").filter({
+    has: page.getByLabel("Connect into Dead-Letter Queue", { exact: true }),
+  });
+  await expect(addedQueue).toBeVisible();
   const draftId = new URL(page.url()).pathname.split("/").at(-1);
   await expect.poll(() => page.evaluate((id) => new Promise<boolean>((resolve, reject) => {
     const open = indexedDB.open("buildrax-guest");
@@ -454,7 +458,7 @@ test("components command palette filters, handles empty results, and supports ke
     };
   }), draftId)).toBe(true);
   await page.reload();
-  await expect(page.getByText("Dead-Letter Queue", { exact: true })).toBeVisible();
+  await expect(addedQueue).toBeVisible();
 });
 
 test("components palette preserves the component drag payload contract", async ({ page }, testInfo) => {
@@ -726,7 +730,11 @@ test("flow preview explains each handoff and keeps the diagram version intact", 
   await expect(step.getByText("http-rest · HTTPS", { exact: false })).toBeHidden();
   await step.getByText("Technical details", { exact: true }).click();
   await expect(step.getByText("http-rest · HTTPS", { exact: false })).toBeVisible();
-  await expect(page.locator(".react-flow__edge.animated")).toHaveCount(1);
+  const mask = page.locator("[data-flow-preview-mask] mask");
+  await expect(mask).toBeAttached();
+  const highlightedPath = page.locator(`.react-flow__edge-path[style*="${await mask.getAttribute("id")}"]`);
+  await expect(highlightedPath).toHaveCount(1);
+  await expect(page.locator(".react-flow__edge.animated")).toHaveCount(0);
   await preview.getByLabel("Jump to step").selectOption("5");
   await expect(preview.getByRole("status")).toHaveText("Preview complete");
   const results = preview.getByRole("region", { name: "Walkthrough results" });
@@ -741,6 +749,7 @@ test("flow preview explains each handoff and keeps the diagram version intact", 
   await expect(preview.getByRole("status")).toHaveText("Step 1 of 5");
   await page.clock.fastForward(4000);
   await expect(preview.getByRole("status")).toHaveText("Step 2 of 5");
+  await expect(page.locator(".react-flow__edge.animated")).toHaveCount(1);
   await step.getByText("Technical details", { exact: true }).click();
   await expect(preview.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   await preview.getByRole("button", { name: "Close flow preview" }).click();
