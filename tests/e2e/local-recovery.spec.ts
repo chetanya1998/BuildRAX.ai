@@ -36,7 +36,8 @@ async function seedLegacy(page: Page) {
 test("legacy canvas, images, generation origin and document recover after edits and an empty document stays empty", async ({ page, context }) => {
   const id = await seedLegacy(page);
   await page.getByLabel("Diagram title").fill("Edited offline fixture");
-  await page.getByRole("button", { name: "Docs", exact: true }).click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("button", { name: "Documentation", exact: true }).click();
   await page.getByRole("button", { name: "Write document", exact: true }).click();
   await expect(page.getByLabel("Documentation editor")).toHaveValue(/Legacy notes/);
   await context.setOffline(true);
@@ -45,7 +46,8 @@ test("legacy canvas, images, generation origin and document recover after edits 
   await context.setOffline(false);
   await page.reload();
   await expect(page.getByLabel("Diagram title")).toHaveValue("Edited offline fixture");
-  await page.getByRole("button", { name: "Docs", exact: true }).click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("button", { name: "Documentation", exact: true }).click();
   await page.getByRole("button", { name: "Write document", exact: true }).click();
   await expect(page.getByLabel("Documentation editor")).toHaveValue(/latest offline document/);
   const stored = await page.evaluate(async (id) => {
@@ -64,7 +66,8 @@ test("legacy canvas, images, generation origin and document recover after edits 
   await page.getByLabel("Documentation editor").fill("");
   await expect(page.getByLabel("Browser recovery status")).toHaveText("Saved locally");
   await page.reload();
-  await page.getByRole("button", { name: "Docs", exact: true }).click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("button", { name: "Documentation", exact: true }).click();
   await page.getByRole("button", { name: "Write document", exact: true }).click();
   await expect(page.getByLabel("Documentation editor")).toHaveValue("");
 });
@@ -113,7 +116,12 @@ test("a second tab cannot overwrite a newer locally confirmed canvas", async ({ 
 });
 
 test("unavailable IndexedDB is an actionable error, not a never-ending loading screen", async ({ page }) => {
-  await page.addInitScript(() => { IDBFactory.prototype.open = () => { throw new DOMException("Test blocked storage", "SecurityError"); }; });
+  await page.addInitScript(() => {
+    Object.defineProperty(IDBFactory.prototype, "open", {
+      configurable: true,
+      value() { throw new DOMException("Test blocked storage", "SecurityError"); },
+    });
+  });
   await page.goto("/draft/blocked-storage-fixture");
   await expect(page.getByRole("alert").filter({ hasText: "Browser storage could not be read" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Retry opening draft" })).toBeVisible();

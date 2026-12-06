@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createDiagram } from "@/lib/domain/factory";
 import { architectureIRFromDiagram, presentationFromDiagram } from "@/lib/architecture-ir/snapshot";
 import { buildInputTraceability } from "@/lib/intelligence/input";
-import { clearQueuedProjectSave, loadDraft, loadQueuedProjectSave, loadRecovery, loadRecoveryConflict, preserveRecoveryConflict, queueProjectSave, recoveryArchitecture, recoveryKey, RecoveryConflictError, resolveRecoveryConflict, saveDraft, saveRecovery, type RecoveryRecord, type RecoveryScope } from "./drafts";
+import { clearQueuedProjectSave, linkDraftView, loadDraft, loadQueuedProjectSave, loadRecovery, loadRecoveryConflict, preserveRecoveryConflict, queueProjectSave, recoveryArchitecture, recoveryKey, RecoveryConflictError, resolveRecoveryConflict, saveDraft, saveRecovery, type DraftRecord, type RecoveryRecord, type RecoveryScope } from "./drafts";
 
 const guest: RecoveryScope = { kind: "guest" };
 const account: RecoveryScope = { kind: "account", userId: "user-a", workspaceId: "workspace-a" };
@@ -26,6 +26,23 @@ beforeAll(async () => {
 });
 
 describe("browser recovery records", () => {
+  it("links one companion when two tabs open the same older reference draft", async () => {
+    const createDraft = (title: string): DraftRecord => {
+      const diagram = createDiagram(title);
+      return { id: diagram.id, diagram, status: "ready", createdAt: diagram.createdAt, updatedAt: diagram.updatedAt };
+    };
+    const current = createDraft("Edited high-level title");
+    const left = createDraft("Component view");
+    const right = createDraft("Duplicate candidate");
+    await saveDraft(current);
+    const [first, second] = await Promise.all([
+      linkDraftView(current.id, left, "components"), linkDraftView(current.id, right, "components"),
+    ]);
+    expect(first).toBe(second);
+    expect(await loadDraft(current.id)).toMatchObject({ diagram: { title: current.diagram.title }, referenceViews: { highLevel: current.id, components: first } });
+    expect(await loadDraft(first!)).toMatchObject({ referenceViews: { highLevel: current.id, components: first } });
+  });
+
   it("does not create a new revision for an identical local checkpoint", async () => {
     for (const scope of [guest, account]) {
       const record = fixture(scope);

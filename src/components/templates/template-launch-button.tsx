@@ -4,26 +4,42 @@ import { ArrowRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { captureProductEvent } from "@/lib/analytics/product";
 import type { DiagramTemplate } from "@/lib/domain/templates";
-import { saveDraft } from "@/lib/storage/drafts";
+import type { ReferenceView } from "@/lib/reference-design/architecture";
+import { useHydrated } from "@/lib/ui/use-hydrated";
 
-export function TemplateLaunchButton({ template }: { template: DiagramTemplate }) {
+export function TemplateLaunchButton({ template, label = "Use template", document, preview = false, view, variant }: {
+  template: DiagramTemplate;
+  label?: string;
+  document?: string;
+  preview?: boolean;
+  view?: ReferenceView;
+  variant?: "primary" | "secondary" | "tertiary";
+}) {
   const router = useRouter();
   const [opening, setOpening] = useState(false);
+  const [error, setError] = useState(false);
+  const hydrated = useHydrated();
 
   async function openTemplate() {
     if (opening) return;
     setOpening(true);
-    const diagram = structuredClone(template.diagram);
-    const now = new Date().toISOString();
-    diagram.id = crypto.randomUUID();
-    diagram.createdAt = now;
-    diagram.updatedAt = now;
-    diagram.version = 1;
-    await saveDraft({ id: diagram.id, diagram, prompt: template.description, status: "ready", createdAt: now, updatedAt: now });
-    sessionStorage.setItem("buildrax-active-draft", diagram.id);
-    router.push(`/draft/${diagram.id}`);
+    setError(false);
+    try {
+      const { createTemplateDraft } = await import("@/lib/reference-design/draft");
+      const id = await createTemplateDraft(template, document, view);
+      try { sessionStorage.setItem("buildrax-active-draft", id); } catch { /* The draft is already saved. */ }
+      captureProductEvent(template.id.startsWith("system-design/") ? "pattern_opened" : "template_opened");
+      router.push(`/draft/${id}${preview ? "?preview=1" : ""}`);
+    } catch {
+      setOpening(false);
+      setError(true);
+    }
   }
 
-  return <Button variant="secondary" onClick={openTemplate} disabled={opening}>{opening ? "Opening canvas…" : <>Use template <ArrowRight size={15} /></>}</Button>;
+  return <div>
+    <Button variant={variant} onClick={openTemplate} disabled={opening || !hydrated}>{opening ? "Opening canvas…" : <>{label} <ArrowRight size={15} /></>}</Button>
+    {error && <p role="alert">The draft couldn’t be saved on this device. Try opening it again.</p>}
+  </div>;
 }

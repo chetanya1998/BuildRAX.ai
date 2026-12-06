@@ -82,14 +82,18 @@ export const connectorSchema = z.object({
 
 export const primitiveSchema = z.object({
   id: z.string().min(1).max(120),
-  kind: z.enum(["rectangle", "ellipse", "diamond", "frame", "line", "arrow", "text", "freehand", "image"]),
+  kind: z.enum(["rectangle", "ellipse", "diamond", "frame", "line", "arrow", "text", "freehand", "image", "sticky-note"]),
   position: z.object({ x: z.number().finite(), y: z.number().finite() }).strict(),
   dimensions: z.object({ width: z.number().min(1), height: z.number().min(1) }).strict(),
-  text: safeText(1000).default(""),
+  text: z.string().trim().max(1000).default(""),
   // Image primitives keep a local data URL in style.src. The limit permits a
   // reasonably sized canvas image while keeping diagram payloads bounded.
   style: z.record(z.string(), z.string().max(4_500_000)).default({}),
-}).strict();
+}).strict().refine(
+  // Sticky notes are rendered as plain text and can include code and comparisons.
+  ({ kind, text }) => kind === "sticky-note" || !/[<>]/.test(text),
+  { path: ["text"], message: "HTML-like markup is not allowed" },
+);
 
 export const assumptionSchema = z.object({
   id: z.string().min(1).max(120),

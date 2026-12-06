@@ -6,7 +6,7 @@
  * framework imports. It reports variable names, never values.
  */
 
-export const runtimeCapabilities = ["guestAccess", "accounts", "shareLinks", "liveAI", "generationWorker", "archiveMaintenance"] as const;
+export const runtimeCapabilities = ["guestAccess", "accounts", "shareLinks", "liveAI", "generationWorker", "archiveMaintenance", "templateCuration"] as const;
 export type RuntimeCapability = (typeof runtimeCapabilities)[number];
 
 type Environment = Record<string, string | undefined>;
@@ -33,11 +33,12 @@ export const envRequirements: EnvRequirement[] = [
   { name: "RATE_LIMIT_HMAC_SECRET", capabilities: ["guestAccess"], public: false, minLength: SECRET_MIN_LENGTH, purpose: "Signs guest sessions and rate-limit fingerprints. Without it every guest request fails." },
   { name: "GENERATION_RECEIPT_SECRET", capabilities: ["guestAccess"], public: false, minLength: SECRET_MIN_LENGTH, purpose: "Signs generation receipts so guest drafts can be migrated on sign-in." },
   { name: "SHARE_TOKEN_PEPPER", capabilities: ["shareLinks"], public: false, minLength: SECRET_MIN_LENGTH, purpose: "Protects stored share-link hashes." },
-  { name: "OPENAI_API_KEY", capabilities: ["liveAI"], public: false, requiredWhen: () => false, purpose: "Optional. Enables model generation; the deterministic generator is used without it." },
+  { name: "OPENAI_API_KEY", capabilities: ["liveAI"], public: false, requiredWhen: () => false, purpose: "Optional. Enables model generation for signed-in users together with AI_PROVIDER_ENABLED=true; the deterministic generator is used otherwise." },
   { name: "GENERATION_WORKER_SECRET", capabilities: ["generationWorker"], public: false, minLength: SECRET_MIN_LENGTH, requiredWhen: enabled("GENERATION_WORKER_ENABLED"), purpose: "Authenticates the scheduled generation worker. Required only when GENERATION_WORKER_ENABLED=true." },
   { name: "ARCHIVE_WORKER_SECRET", capabilities: ["archiveMaintenance"], public: false, minLength: SECRET_MIN_LENGTH, requiredWhen: enabled("ARCHIVE_MAINTENANCE_ENABLED"), purpose: "Authenticates scheduled archive maintenance. Required only when ARCHIVE_MAINTENANCE_ENABLED=true." },
   { name: "RESEND_API_KEY", capabilities: ["archiveMaintenance"], public: false, requiredWhen: enabled("ARCHIVE_MAINTENANCE_ENABLED"), purpose: "Sends archive notice emails. Required only when ARCHIVE_MAINTENANCE_ENABLED=true." },
   { name: "ARCHIVE_NOTICE_FROM_EMAIL", capabilities: ["archiveMaintenance"], public: false, requiredWhen: enabled("ARCHIVE_MAINTENANCE_ENABLED"), purpose: "Sender address for archive notices. Required only when ARCHIVE_MAINTENANCE_ENABLED=true." },
+  { name: "TEMPLATE_CURATION_SECRET", capabilities: ["templateCuration"], public: false, minLength: SECRET_MIN_LENGTH, requiredWhen: enabled("TEMPLATE_CURATION_ENABLED"), purpose: "Authenticates the scheduled template and pattern curation jobs. Required only when TEMPLATE_CURATION_ENABLED=true." },
 ];
 
 export type ConfigProblem = { name: string; reason: "missing" | "too-short"; capabilities: RuntimeCapability[] };
@@ -62,7 +63,11 @@ export function checkRuntimeConfig(env: Environment): RuntimeConfigReport {
   // Worker capabilities are only meaningful once they are switched on.
   if (env.GENERATION_WORKER_ENABLED !== "true") capabilities.generationWorker = false;
   if (env.ARCHIVE_MAINTENANCE_ENABLED !== "true") capabilities.archiveMaintenance = false;
-  return { ok: problems.length === 0, problems, capabilities, aiProvider: env.OPENAI_API_KEY ? "openai" : "deterministic" };
+  if (env.TEMPLATE_CURATION_ENABLED !== "true") capabilities.templateCuration = false;
+  // Mirrors liveGenerationEnabled(): production needs an explicit switch as well as a key.
+  const liveAI = Boolean(env.OPENAI_API_KEY) && env.AI_PROVIDER_ENABLED === "true";
+  capabilities.liveAI = liveAI;
+  return { ok: problems.length === 0, problems, capabilities, aiProvider: liveAI ? "openai" : "deterministic" };
 }
 
 export function describeConfigProblems(problems: ConfigProblem[]) {

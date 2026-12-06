@@ -2,6 +2,7 @@
 
 import { Panel, ViewportPortal, useReactFlow } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PlaybackSpeed } from "@/components/ui/playback-speed";
 import type { ArchitectureIR } from "@/lib/architecture-ir/schema";
 import type { TraceabilityBundle } from "@/lib/intelligence/schema";
 import type { Diagram } from "@/lib/domain/schema";
@@ -19,6 +20,7 @@ export function ScenarioPanel({ ir, diagram, traceability, readOnly, onSave, onC
   const flow = useReactFlow();
   const [selected, setSelected] = useState(ir.scenarios?.[0]?.id ?? "");
   const [frame, setFrame] = useState<ScenarioFrame | null>(null);
+  const [speed, setSpeed] = useState(1);
   const [error, setError] = useState("");
   const engine = useRef<{ signature: string; player: ScenarioPlayback } | null>(null);
   const prior = useRef<Diagram["viewport"] | null>(null);
@@ -60,9 +62,9 @@ export function ScenarioPanel({ ir, diagram, traceability, readOnly, onSave, onC
 
   useEffect(() => {
     if (frame?.phase !== "playing") return;
-    const timer = window.setTimeout(() => dispatch("tick"), 1200);
+    const timer = window.setTimeout(() => dispatch("tick"), 1200 / speed);
     return () => window.clearTimeout(timer);
-  }, [frame, dispatch]);
+  }, [frame, dispatch, speed]);
   useEffect(() => {
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); exit(); } };
     const hide = () => { if (document.visibilityState === "hidden") dispatch("pause"); };
@@ -84,7 +86,7 @@ export function ScenarioPanel({ ir, diagram, traceability, readOnly, onSave, onC
   return <>
     <ViewportPortal>{active?.focus.componentIds.map((id) => {
       const node = diagram.nodes.find((item) => item.id === id);
-      return node && <div key={`${active.pulse.key}:${id}`} aria-hidden="true" data-scenario-pulse={active.pulse.iterations} className={styles.pulse} style={{ left: node.position.x - 6, top: node.position.y - 6, width: node.dimensions.width + 12, height: node.dimensions.height + 12, animationIterationCount: active.pulse.iterations }} />;
+      return node && <div key={`${active.pulse.key}:${id}`} aria-hidden="true" data-scenario-pulse={active.pulse.iterations} className={styles.pulse} style={{ left: node.position.x - 6, top: node.position.y - 6, width: node.dimensions.width + 12, height: node.dimensions.height + 12, animationIterationCount: active.pulse.iterations, animationDuration: `${600 / speed}ms` }} />;
     })}</ViewportPortal>
     <Panel position="top-right" className={`${styles.panel} nowheel nopan nodrag`}>
       <section aria-label="Scenario playback">
@@ -101,6 +103,7 @@ export function ScenarioPanel({ ir, diagram, traceability, readOnly, onSave, onC
           <button disabled={!active || active.index === (scenario?.steps.length ?? 0) - 1} onClick={() => dispatch("next")}>Next step</button>
           <button disabled={!validation?.valid} onClick={() => dispatch("restart")}>Restart scenario</button>
           <button disabled={!frame} onClick={exit}>Exit playback</button>
+          <PlaybackSpeed speed={speed} onChange={setSpeed} />
         </div>
         <p role="status" aria-live="polite" data-testid="scenario-status">{frame?.phase ?? "idle"}{active ? ` · Step ${active.index! + 1} of ${scenario!.steps.length}` : ""}</p>
         {active?.step && <div><p>{ir.components.find((item) => item.id === active.step!.from)?.name} → {ir.components.find((item) => item.id === active.step!.to)?.name}</p><p>Flow: {active.step.flowId}</p><p>Requirement IDs: {active.step.requirementRefs.join(", ") || "None linked"}</p><p>Evidence IDs: {active.step.evidenceRefs.join(", ") || "None linked"}</p></div>}

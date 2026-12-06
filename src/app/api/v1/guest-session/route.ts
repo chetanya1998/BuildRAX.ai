@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { apiError } from "@/lib/server/http";
-import { GUEST_IDENTITY_COOKIE, issueGuestIdentity, verifyGuestIdentity } from "@/lib/server/request-identity";
+import { GUEST_IDENTITY_COOKIE, issueGuestIdentity, netlifyClientKey, verifyGuestIdentity } from "@/lib/server/request-identity";
+import { assertSharedRateScopes } from "@/lib/server/rate-limit";
 
 function existingGuestToken(request: Request) {
   const prefix = `${GUEST_IDENTITY_COOKIE}=`;
@@ -16,15 +17,23 @@ function existingGuestToken(request: Request) {
 export async function POST(request: Request) {
   try {
     const existing = existingGuestToken(request);
+    const admitNewSession = async () => {
+      if (process.env.NODE_ENV !== "production") return;
+      const clientKey = netlifyClientKey(request);
+      if (clientKey) await assertSharedRateScopes([`guest-session:client:${clientKey}`], { limit: 8, windowSeconds: 60 });
+      await assertSharedRateScopes(["guest-session:global"], { limit: 60, windowSeconds: 60 });
+    };
     let identity: ReturnType<typeof issueGuestIdentity>;
     if (existing) {
       try {
         const verified = verifyGuestIdentity(existing);
         identity = { token: existing, expiresAt: verified.expiresAt };
       } catch {
+        await admitNewSession();
         identity = issueGuestIdentity();
       }
     } else {
+      await admitNewSession();
       identity = issueGuestIdentity();
     }
     const response = NextResponse.json({ expiresAt: identity.expiresAt }, {

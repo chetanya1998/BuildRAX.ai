@@ -49,12 +49,15 @@ Changing `SHARE_TOKEN_PEPPER` breaks every existing share link.
 | --- | --- | --- |
 | `GENERATION_WORKER_ENABLED` | `false` | The browser drives generation jobs through `/api/v1/generation-jobs/:id/run`. The every-minute scheduled worker stays off until it has been verified. |
 | `ARCHIVE_MAINTENANCE_ENABLED` | `false` | Day-30 archiving stays off until the release runbook's database checks pass. |
+| `TEMPLATE_CURATION_ENABLED` | `false` | The daily template and pattern curation jobs stay off until `TEMPLATE_CURATION_SECRET` is set and the jobs have been checked. |
+| `AI_PROVIDER_ENABLED` | `false` | Production uses the model only when this is `true` **and** `OPENAI_API_KEY` is set. |
 
 ## Optional
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `OPENAI_API_KEY` | unset | Enables model generation. Without it, the deterministic generator is used, which matches requests to the 8 templates. |
+| `OPENAI_API_KEY` | unset | Enables model generation for signed-in users when `AI_PROVIDER_ENABLED=true`. Otherwise the deterministic generator is used. |
+| `AI_MAX_DAILY_PROVIDER_CALLS` | `200` | Daily cap on model calls. |
 | `OPENAI_MODEL` | `gpt-5.4-mini-2026-03-17` | Pinned model for model generation. |
 | `AI_PROVIDER_REQUEST_LIMIT` / `AI_PROVIDER_COST_LIMIT` | `100` / `100` | Site-wide limits per window for the AI provider. |
 | `GENERATION_QUEUE_CAPACITY`, `GENERATION_PROVIDER_CONCURRENCY`, `GENERATION_PROVIDER_COST_CAPACITY` | see `.env.example` | Admission-control tuning. |
@@ -66,9 +69,11 @@ Only required once the matching switch is `true` (the build gate enforces this):
 | --- | --- |
 | `GENERATION_WORKER_SECRET` (at least 32 characters) | `GENERATION_WORKER_ENABLED=true` |
 | `ARCHIVE_WORKER_SECRET` (at least 32 characters), `RESEND_API_KEY`, `ARCHIVE_NOTICE_FROM_EMAIL` | `ARCHIVE_MAINTENANCE_ENABLED=true` |
+| `TEMPLATE_CURATION_SECRET` (at least 32 characters) | `TEMPLATE_CURATION_ENABLED=true` |
 
-Leave `TURNSTILE_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `NEXT_PUBLIC_SENTRY_DSN` unset.
-They appear in `.env.example`, but no code reads them yet.
+`NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, `NEXT_PUBLIC_POSTHOG_REGION`, `NEXT_PUBLIC_PRO_MONTHLY_PRICE` and
+`NEXT_PUBLIC_TURNSTILE_SITE_KEY` (read by the sign-in page) are optional. Leave `NEXT_PUBLIC_SENTRY_DSN` unset;
+no code reads it yet.
 
 ## Setting them with the Netlify CLI
 

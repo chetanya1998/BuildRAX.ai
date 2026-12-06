@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { generateInspectAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
+import { openCanvasMenu } from "./canvas-actions";
+import { generateAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
 
 for (const width of [1440, 1024]) for (const theme of ["light", "dark"]) {
   test(`F02 visible layout at ${width}px in ${theme}`, async ({ page }, testInfo) => {
@@ -8,9 +9,9 @@ for (const width of [1440, 1024]) for (const theme of ["light", "dark"]) {
     await page.addInitScript((value) => localStorage.setItem("buildrax-theme", value), theme);
     await installGenerationJobFixture(page);
     await page.goto("/start?template=multi-tenant-saas");
-    await generateInspectAndOpen(page);
+    await generateAndOpen(page);
     await expect(page.locator(".react-flow__node-semantic")).toHaveCount(15);
-    const namedLayout = page.getByRole("button", { name: "Auto layout", exact: true });
+    const namedLayout = (await openCanvasMenu(page, "Tools")).getByRole("button", { name: "Auto layout", exact: true });
     expect.soft(await namedLayout.count(), "auto layout needs an accessible name at this width").toBe(1);
     await namedLayout.click();
     await expect(page.getByText("Layout updated. Manually positioned components were preserved.", { exact: true })).toBeVisible();
@@ -31,9 +32,10 @@ for (const width of [1440, 1024]) for (const theme of ["light", "dark"]) {
     await testInfo.attach("closed-panel-geometry", { body: JSON.stringify(before, null, 2), contentType: "application/json" });
     expect.soft(before.filter((node) => node.clipped || node.occluded.length), "nodes must clear fixed controls").toEqual([]);
     const positions = await page.locator(".react-flow__node-semantic").evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).style.transform));
-    expect.soft(await page.getByRole("button", { name: "Export", exact: true }).count(), "export needs an accessible name at this width").toBe(1);
-    await page.getByRole("button", { name: "Export", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Close", exact: true })).toBeVisible();
+    const handoff = page.getByRole("button", { name: "Handoff", exact: true });
+    await expect(handoff).toBeVisible();
+    await handoff.click();
+    await expect(page.getByRole("button", { name: "Close panel", exact: true })).toBeVisible();
     await page.waitForTimeout(700);
     const after = await measure();
     await page.screenshot({ path: testInfo.outputPath("panel-open.png"), fullPage: true });
@@ -43,7 +45,7 @@ for (const width of [1440, 1024]) for (const theme of ["light", "dark"]) {
     await page.setViewportSize({ width: width === 1440 ? 1024 : 1440, height: 900 });
     await page.waitForTimeout(700);
     expect((await measure()).filter((node) => node.clipped || node.occluded.length)).toEqual([]);
-    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await page.getByRole("button", { name: "Close panel", exact: true }).click();
     await page.waitForTimeout(700);
     expect((await measure()).filter((node) => node.clipped || node.occluded.length)).toEqual([]);
     expect(await page.locator(".react-flow__node-semantic").evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).style.transform))).toEqual(positions);

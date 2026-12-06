@@ -1,23 +1,24 @@
 import { expect, test } from "@playwright/test";
-import { generateInspectAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
+import { openCanvasMenu } from "./canvas-actions";
+import { generateAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
 
 for (const theme of ["light", "dark"] as const) test(`scenario save, read-only playback and recovery in ${theme}`, async ({ page, isMobile }, testInfo) => {
   await page.addInitScript((value) => localStorage.setItem("buildrax-theme", value), theme);
   await page.emulateMedia({ reducedMotion: theme === "dark" ? "reduce" : "no-preference" });
   await installGenerationJobFixture(page);
   await page.goto("/start?template=multi-tenant-saas");
-  await generateInspectAndOpen(page);
+  await generateAndOpen(page);
   const calls: string[] = [];
   page.on("request", (request) => { if (/\/api\/v1\/(ai|generation-jobs)/.test(request.url())) calls.push(request.url()); });
-  await page.getByRole("button", { name: "Open scenarios", exact: true }).click();
+  await (await openCanvasMenu(page, "View")).getByRole("button", { name: "Open scenarios", exact: true }).click();
   await page.getByRole("button", { name: /Save suggested scenarios/ }).click();
   const choices = page.getByLabel("Scenario", { exact: true });
   await expect(choices.locator("option")).toHaveCount(4);
   if (isMobile) await page.keyboard.press("Control+z");
-  else await page.getByRole("button", { name: "Undo", exact: true }).click();
+  else await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(choices.locator("option")).toHaveCount(1);
   if (isMobile) await page.keyboard.press("Control+Shift+z");
-  else await page.getByRole("button", { name: "Redo", exact: true }).click();
+  else await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Redo", exact: true }).click();
   await expect(choices.locator("option")).toHaveCount(4);
   await choices.selectOption({ index: 1 });
   await expect(page.getByLabel("Browser recovery status")).toContainText("Saved locally");
@@ -28,7 +29,8 @@ for (const theme of ["light", "dark"] as const) test(`scenario save, read-only p
   await expect(page.getByTestId("scenario-status")).toContainText("paused · Step 1");
   await expect(page.getByLabel("Diagram title")).toHaveAttribute("readonly", "");
   await expect(page.locator(`[data-scenario-pulse="${theme === "dark" ? 0 : 1}"]`)).toHaveCount(2);
-  await expect(page.getByRole("button", { name: "Auto layout", exact: true })).toHaveCount(0);
+  await expect((await openCanvasMenu(page, "Tools")).getByRole("button", { name: "Auto layout", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   const count = await page.locator(".react-flow__node-semantic").count();
   await page.keyboard.press("Delete");
   await expect(page.locator(".react-flow__node-semantic")).toHaveCount(count);
@@ -44,7 +46,7 @@ for (const theme of ["light", "dark"] as const) test(`scenario save, read-only p
   await expect(viewport).toHaveAttribute("style", before!);
   await expect(page.locator("[data-scenario-pulse]")).toHaveCount(0);
   await page.reload();
-  await page.getByRole("button", { name: "Open scenarios", exact: true }).click();
+  await (await openCanvasMenu(page, "View")).getByRole("button", { name: "Open scenarios", exact: true }).click();
   await expect(page.getByLabel("Scenario", { exact: true }).locator("option")).toHaveCount(4);
   await expect(page.getByTestId("scenario-status")).toHaveText("idle");
   expect(calls).toEqual([]);

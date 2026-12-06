@@ -30,7 +30,7 @@ export const gatewayMetadataSchema = z.object({
   provider: z.string().min(1).max(80),
   model: z.string().min(1).max(160),
   durationMs: z.number().int().min(0),
-  attempts: z.number().int().min(1).max(2),
+  attempts: z.number().int().min(0).max(2),
   successfulCalls: z.number().int().min(0).max(2),
   repairCalls: z.number().int().min(0).max(1),
   usage: usageSchema,

@@ -41,6 +41,20 @@ describe("runtime configuration check", () => {
     expect(description).not.toContain("short-value");
   });
 
+  it("reports live AI only when the key and the production switch are both set", () => {
+    expect(checkRuntimeConfig({ ...complete, OPENAI_API_KEY: "sk-test" }).aiProvider).toBe("deterministic");
+    const enabled = checkRuntimeConfig({ ...complete, OPENAI_API_KEY: "sk-test", AI_PROVIDER_ENABLED: "true" });
+    expect(enabled.aiProvider).toBe("openai");
+    expect(enabled.capabilities.liveAI).toBe(true);
+  });
+
+  it("requires the curation secret only once curation is enabled", () => {
+    expect(checkRuntimeConfig({ ...complete, TEMPLATE_CURATION_ENABLED: "false" }).ok).toBe(true);
+    const enabled = checkRuntimeConfig({ ...complete, TEMPLATE_CURATION_ENABLED: "true" });
+    expect(enabled.problems.map((problem) => problem.name)).toEqual(["TEMPLATE_CURATION_SECRET"]);
+    expect(checkRuntimeConfig({ ...complete, TEMPLATE_CURATION_ENABLED: "true", TEMPLATE_CURATION_SECRET: secret }).capabilities.templateCuration).toBe(true);
+  });
+
   it("requires worker secrets only once a worker is enabled", () => {
     expect(checkRuntimeConfig({ ...complete, GENERATION_WORKER_ENABLED: "false" }).ok).toBe(true);
     const enabled = checkRuntimeConfig({ ...complete, GENERATION_WORKER_ENABLED: "true", ARCHIVE_MAINTENANCE_ENABLED: "true" });

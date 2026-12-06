@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { generateInspectAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
+import { openCanvasMenu } from "./canvas-actions";
+import { generateAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
 
 test("inspector typing is one undoable edit and cancellation is a no-op", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "Desktop inspector authoring.");
   await installGenerationJobFixture(page);
   await page.goto("/start?template=multi-tenant-saas");
-  await generateInspectAndOpen(page);
+  await generateAndOpen(page);
   const node = page.locator('[data-id="saas-service"]');
   await node.click();
   await page.getByRole("button", { name: "Edit node style" }).click();
@@ -15,17 +16,17 @@ test("inspector typing is one undoable edit and cancellation is a no-op", async 
   await expect(node).toContainText("Tenant service");
   await name.press("Tab");
   await expect(node).toContainText("Renamed tenant service");
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(node).toContainText("Tenant service");
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Redo", exact: true }).click();
   await expect(node).toContainText("Renamed tenant service");
   await name.fill("Discard me");
   await name.press("Escape");
   await expect(name).toHaveValue("Renamed tenant service");
   await name.press("Tab");
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(node).toContainText("Tenant service");
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Redo", exact: true }).click();
   await expect(node).toContainText("Renamed tenant service");
   await expect(page.getByLabel("Browser recovery status")).toContainText("Saved locally");
   await page.reload();
@@ -36,7 +37,7 @@ test("connector inspector commits one transaction on Enter", async ({ page }, te
   test.skip(testInfo.project.name !== "chromium", "Desktop inspector authoring.");
   await installGenerationJobFixture(page);
   await page.goto("/start?template=multi-tenant-saas");
-  await generateInspectAndOpen(page);
+  await generateAndOpen(page);
   const edge = page.locator(".react-flow__edge-interaction").first();
   await expect(edge).toBeAttached();
   const point = await edge.evaluate((element) => {
@@ -52,8 +53,8 @@ test("connector inspector commits one transaction on Enter", async ({ page }, te
   await protocol.pressSequentially("F03 protocol");
   await protocol.press("Enter");
   await expect(protocol).toHaveValue("F03 protocol");
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(protocol).toHaveValue(original);
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await (await openCanvasMenu(page, "Edit")).getByRole("button", { name: "Redo", exact: true }).click();
   await expect(protocol).toHaveValue("F03 protocol");
 });

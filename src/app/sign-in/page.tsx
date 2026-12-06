@@ -10,5 +10,5 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
   const supabase = await createSupabaseServerClient();
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
   if (user) redirect(nextPath as Route);
-  return <SignInClient nextPath={nextPath} authError={query.error} />;
+  return <SignInClient nextPath={nextPath} authError={query.error} configured={Boolean(supabase)} />;
 }

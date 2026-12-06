@@ -48,14 +48,23 @@ function normalizeDiagram(payload: unknown, row: DiagramRow): Diagram {
   return diagramSchema.parse(candidate);
 }
 
-export async function listPersistedProjects(): Promise<PersistedProjectSummary[]> {
+export async function listPersistedProjects(editableOnly = false): Promise<PersistedProjectSummary[]> {
   const supabase = await createSupabaseServerClient();
   if (!supabase) return [];
-  const { data, error } = await supabase
+  const query = supabase
     .from("projects")
     .select("id, name, description, updated_at, diagrams(id)")
     .is("deleted_at", null)
     .order("updated_at", { ascending: false });
+  if (editableOnly) {
+    const user = (await supabase.auth.getUser()).data.user;
+    if (!user || user.is_anonymous) return [];
+    const { data: memberships } = await supabase.from("workspace_members").select("workspace_id").eq("user_id", user.id).in("role", ["owner", "editor"]);
+    const workspaces = memberships?.map(({ workspace_id }) => workspace_id) ?? [];
+    if (!workspaces.length) return [];
+    query.in("workspace_id", workspaces);
+  }
+  const { data, error } = await query;
   if (error || !data) return [];
   return data.map((project) => ({
     id: project.id,

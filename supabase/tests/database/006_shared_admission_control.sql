@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to extensions, public, auth;
 
-select plan(27);
+select plan(28);
 
 create temp table admission_test_ids (
   first_job uuid,
@@ -35,6 +35,16 @@ select is(
 );
 select is((select request_count from public.generation_rate_windows where scope_key = 'test:subject'), 1, 'the rejected request does not consume subject quota');
 select is((select request_count from public.generation_rate_windows where scope_key = 'test:provider'), 1, 'the rejected request does not partially consume provider quota');
+
+select throws_ok(
+  $$select * from public.create_credit_generation_job(
+    repeat('a', 64), null, null,
+    '11111111-1111-4111-8111-111111111111',
+    public.canonical_jsonb_sha256('{"request":{"prompt":"Signed guest generation one"},"mode":"provider"}'::jsonb),
+    '{"request":{"prompt":"Signed guest generation one"},"mode":"provider"}'::jsonb,
+    'provider', 1, 5, 100, 600, 10)$$,
+  '42501', 'An account is required', 'the application credit queue requires an account for provider work'
+);
 
 update admission_test_ids set first_job = (
   select job_id from public.create_generation_job(

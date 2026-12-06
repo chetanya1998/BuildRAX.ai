@@ -7,7 +7,7 @@ describe("authentication return paths", () => {
     expect(signInPath("/projects/project-one/canvas")).toBe("/sign-in?next=%2Fprojects%2Fproject-one%2Fcanvas");
   });
 
-  it.each(["https://attacker.example", "//attacker.example", "/\\attacker.example", "/auth/callback?code=x"])(
+  it.each(["https://attacker.example", "//attacker.example", "/\\attacker.example", "/auth/callback?code=x", "/draft/..//attacker.example", "/%2e//attacker.example"])(
     "rejects unsafe or recursive destination %s",
     (value) => expect(safeAuthReturnPath(value)).toBe("/dashboard"),
   );

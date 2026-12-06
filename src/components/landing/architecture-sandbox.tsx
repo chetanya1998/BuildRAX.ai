@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowBendRightDown, ArrowRight, CheckCircle, CursorClick, Lightning, Play, Robot, Timer, Warning } from "@phosphor-icons/react";
+import { ArrowRight, CheckCircle, CursorClick, Lightning, Play, Robot, Warning } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { useHydrated } from "@/lib/ui/use-hydrated";
@@ -43,40 +43,52 @@ const scenarios: Record<ScenarioId, { label: string; description: string; outcom
 export function ArchitectureSandbox() {
   const [scenarioId, setScenarioId] = useState<ScenarioId>("happy");
   const [activeStep, setActiveStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
   const hydrated = useHydrated();
   const scenario = scenarios[scenarioId];
 
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const timer = window.setInterval(() => setActiveStep((step) => step >= scenario.stopAt ? 0 : step + 1), 1050);
-    return () => window.clearInterval(timer);
-  }, [scenarioId, scenario.stopAt]);
+    if (!playing || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = window.setTimeout(() => {
+      if (activeStep >= scenario.stopAt) {
+        setPlaying(false);
+        return;
+      }
+      setActiveStep(activeStep + 1);
+    }, 1050);
+    return () => window.clearTimeout(timer);
+  }, [activeStep, playing, scenario.stopAt]);
 
   function selectScenario(id: ScenarioId) {
-    setActiveStep(0);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setActiveStep(reduced ? scenarios[id].stopAt : 0);
     setScenarioId(id);
+    setPlaying(!reduced);
   }
 
   const visibleLogs = useMemo(() => scenario.logs.slice(0, activeStep >= scenario.stopAt ? scenario.logs.length : Math.min(activeStep + 1, scenario.logs.length)), [activeStep, scenario.logs, scenario.stopAt]);
 
-  return <section id="sandbox" className={styles.sandboxSection}>
+  return <section id="sandbox" className={`${styles.sandboxSection} ${styles.compactSandbox}`}>
     <div className={styles.sandboxIntro}>
-      <span className={styles.sectionKicker}>Interactive architecture walkthrough</span>
-      <h2>Watch system behavior before anything is built.</h2>
-      <p>Switch scenarios to see how the same semantic architecture explains authorization, versioning, resilience and audit behavior.</p>
-      <span className={styles.sandboxNote}>choose a real-world scenario <ArrowBendRightDown size={34} weight="light" /></span>
+      <h1>Architecture sandbox</h1>
+      <p>Follow an example request through the system. Switch scenarios to see how it responds.</p>
+      <ButtonLink href="/#design" variant="secondary">Design your own system <ArrowRight size={16} /></ButtonLink>
     </div>
     <div className={styles.sandboxFrame}>
       <div className={styles.scenarioTabs} role="group" aria-label="Architecture simulation scenario">
         <button disabled={!hydrated} className={scenarioId === "happy" ? styles.scenarioActive : ""} aria-pressed={scenarioId === "happy"} onClick={() => selectScenario("happy")}><CheckCircle size={18} /> Happy path</button>
         <button disabled={!hydrated} className={scenarioId === "auth" ? styles.scenarioActive : ""} aria-pressed={scenarioId === "auth"} onClick={() => selectScenario("auth")}><Warning size={18} /> Access denied</button>
         <button disabled={!hydrated} className={scenarioId === "load" ? styles.scenarioActive : ""} aria-pressed={scenarioId === "load"} onClick={() => selectScenario("load")}><Lightning size={18} /> Traffic spike</button>
-        <span className={styles.playing}><Timer size={16} /> Live walkthrough</span>
+        <button className={styles.playControl} disabled={!hydrated} onClick={() => {
+          if (playing) setPlaying(false);
+          else if (activeStep > 0 && activeStep < scenario.stopAt && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setPlaying(true);
+          else selectScenario(scenarioId);
+        }}>{playing ? "Pause" : activeStep > 0 && activeStep < scenario.stopAt ? "Resume trace" : "Play trace"}</button>
       </div>
       <div className={styles.sandboxGrid}>
         <div className={styles.stageArea}>
           <div className={styles.stageTop}><span><Robot size={17} /> BuildRAX reasoning trace</span><span>Scenario {Object.keys(scenarios).indexOf(scenarioId) + 1} / 3</span></div>
-          <div className={styles.stageTrack}>
+          <div className={styles.stageTrack} tabIndex={0} role="region" aria-label="Request path">
             {stages.map(([name, detail], index) => {
               const active = index === activeStep;
               const completed = index < activeStep && index <= scenario.stopAt;
@@ -91,7 +103,7 @@ export function ArchitectureSandbox() {
             })}
           </div>
         </div>
-        <aside className={styles.tracePanel} aria-live="polite">
+        <aside className={styles.tracePanel}>
           <div className={styles.traceHeader}><span>What BuildRAX sees</span><span className={styles.tracePulse} /></div>
           <h3>{scenario.label}</h3>
           <p>{scenario.description}</p>
@@ -99,7 +111,6 @@ export function ArchitectureSandbox() {
           <div className={styles.traceOutcome}><CheckCircle size={18} weight="fill" /><span><small>Outcome</small><strong>{scenario.outcome}</strong></span></div>
         </aside>
       </div>
-      <div className={styles.sandboxFooter}><span>This is a product walkthrough—not a production load test.</span><ButtonLink href="/start" variant="secondary">Model your system <ArrowRight size={16} /></ButtonLink></div>
     </div>
   </section>;
 }

@@ -88,4 +88,15 @@ describe("controlled AI gateway", () => {
       usage: { inputTokens: 10, outputTokens: 20, totalTokens: 31, estimatedCostUsd: null },
     })).toThrow();
   });
+
+  it("blocks live production AI unless a durable job admits it", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("OPENAI_API_KEY", "fixture");
+    vi.stubEnv("RATE_LIMIT_HMAC_SECRET", "a".repeat(32));
+    vi.stubEnv("GENERATION_RECEIPT_SECRET", "b".repeat(32));
+    await expect(runArchitectureSynthesis(request)).rejects.toThrow("requires an admitted generation job");
+    const admitLiveProvider = vi.fn().mockRejectedValue(new Error("Budget exhausted"));
+    await expect(runArchitectureSynthesis(request, { admitLiveProvider })).rejects.toThrow("Budget exhausted");
+    expect(admitLiveProvider).toHaveBeenCalledOnce();
+  });
 });

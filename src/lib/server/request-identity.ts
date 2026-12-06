@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -35,6 +36,11 @@ function sign(value: string) {
   return createHmac("sha256", identitySecret()).update(value).digest("base64url");
 }
 
+export function netlifyClientKey(request: Request) {
+  const address = process.env.NETLIFY === "true" ? request.headers.get("x-nf-client-connection-ip")?.trim() : undefined;
+  return address && isIP(address) ? sign(`guest-client:${address}`) : null;
+}
+
 export function issueGuestIdentity(ttlMs = DEFAULT_GUEST_TTL_MS) {
   const boundedTtl = Math.max(60_000, Math.min(ttlMs, MAX_GUEST_TTL_MS));
   const expiresAt = Date.now() + boundedTtl;
@@ -43,6 +49,7 @@ export function issueGuestIdentity(ttlMs = DEFAULT_GUEST_TTL_MS) {
 }
 
 export function verifyGuestIdentity(token: string) {
+  if (token.length > 512) throw new HttpError(401, "Guest session is invalid.");
   const [encoded, provided, extra] = token.split(".");
   if (!encoded || !provided || extra || token.length > 1_000) throw new HttpError(401, "Guest session is invalid.");
   const expected = sign(encoded);
@@ -88,7 +95,7 @@ export async function resolveRequestIdentity(request: Request): Promise<RequestI
     const { data: { user }, error: userError } = await supabase.auth.getUser();
     // A visitor without a session is a guest, not an outage.
     if (userError && !isAuthSessionMissingError(userError)) throw new ServiceUnavailableError("Request identity could not be verified.");
-    if (user) {
+    if (user && !user.is_anonymous && (user.email_confirmed_at || user.phone_confirmed_at)) {
       const { data: membership, error } = await supabase
         .from("workspace_members")
         .select("workspace_id")

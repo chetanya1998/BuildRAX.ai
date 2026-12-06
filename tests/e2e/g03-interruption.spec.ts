@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openCanvasMenu } from "./canvas-actions";
 import { createConnector, createDiagram, createNode } from "../../src/lib/domain/factory";
 import { architectureIRFromDiagram } from "../../src/lib/architecture-ir/snapshot";
 import { scenarioFromPath } from "../../src/lib/architecture-ir/scenarios";
@@ -13,7 +14,7 @@ function fixture() {
 
 test("backgrounding, switching and closing cancel scheduled playback and restore the view", async ({ page }) => {
   await openDiagramFixture(page, fixture());
-  await page.getByRole("button", { name: "Open scenarios", exact: true }).click();
+  await (await openCanvasMenu(page, "View")).getByRole("button", { name: "Open scenarios", exact: true }).click();
   const viewport = page.locator(".react-flow__viewport");
   const before = await viewport.getAttribute("style");
   await page.clock.install();
@@ -35,7 +36,7 @@ test("backgrounding, switching and closing cancel scheduled playback and restore
   await expect(page.locator("[data-scenario-pulse]")).toHaveCount(0);
   await expect(viewport).toHaveAttribute("style", before!);
   await expect(page.getByLabel("Diagram title")).not.toHaveAttribute("readonly", "");
-  await page.getByRole("button", { name: "Open scenarios", exact: true }).click();
+  await (await openCanvasMenu(page, "View")).getByRole("button", { name: "Open scenarios", exact: true }).click();
   await expect(page.getByTestId("scenario-status")).toHaveText("idle");
 });
 
@@ -45,7 +46,7 @@ for (const reason of ["missing-flow", "changed-flow"] as const) test(`saved ${re
   else diagram.connectors[0].protocol = "gRPC";
   await openDiagramFixture(page, diagram);
   await page.reload();
-  await page.getByRole("button", { name: "Open scenarios", exact: true }).click();
+  await (await openCanvasMenu(page, "View")).getByRole("button", { name: "Open scenarios", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Scenario cannot play" })).toContainText(reason);
   await expect(page.getByLabel("Scenario", { exact: true }).locator("option")).toHaveCount(3);
   await expect(page.getByRole("button", { name: "Play scenario", exact: true })).toBeDisabled();

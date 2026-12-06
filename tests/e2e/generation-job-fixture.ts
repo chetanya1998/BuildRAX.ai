@@ -79,10 +79,9 @@ export async function installGenerationJobFixture(page: Page, options?: { creati
   return tracker;
 }
 
-export async function generateInspectAndOpen(page: Page) {
-  const generate = page.getByRole("button", { name: /generate architecture/i });
+export async function generateAndOpen(page: Page) {
+  const generate = page.getByRole("button", { name: /generate architecture|adapt template/i });
   await expect(generate).toBeEnabled();
   await generate.click();
-  await expect(page.getByRole("heading", { name: /inspect what buildrax understood/i })).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: /open validated architecture/i }).click();
+  await expect(page).toHaveURL(/\/(?:draft|projects)\//, { timeout: 15_000 });
 }

@@ -49,10 +49,11 @@ export function validateArchitectureIR(input: unknown): IRValidationResult {
     const source = ir.components.find((item) => item.id === flow.source);
     const target = ir.components.find((item) => item.id === flow.target);
     if (source && target && source.id !== target.id) {
-      const compatibility = validateConnection(source as Parameters<typeof validateConnection>[0], target as Parameters<typeof validateConnection>[1]);
+      const compatibility = validateConnection(source as Parameters<typeof validateConnection>[0], target as Parameters<typeof validateConnection>[1], flow.type);
       if (!compatibility.valid) errors.push({ code: "INCOMPATIBLE_FLOW", severity: "error", message: compatibility.reason, affectedIds: [flow.id, source.id, target.id] });
     }
-    if (source?.category === "client" && target?.category === "data") warnings.push({ code: "DIRECT_CLIENT_DATA_ACCESS", severity: "warning", message: "A client connects directly to a datastore; add an authenticated service boundary.", affectedIds: [source.id, target.id] });
+    const authorizedObjectTransfer = target?.semanticType === "object-storage" && flow.type === "object-transfer" && Boolean(flow.security.authentication);
+    if (source?.category === "client" && target?.category === "data" && !authorizedObjectTransfer) warnings.push({ code: "DIRECT_CLIENT_DATA_ACCESS", severity: "warning", message: "A client connects directly to a datastore; add an authenticated service boundary.", affectedIds: [source.id, target.id] });
     if (["confidential", "restricted"].includes(flow.security.dataClassification) && !flow.security.encryption) warnings.push({ code: "SENSITIVE_FLOW_UNENCRYPTED", severity: "warning", message: "A sensitive flow has no declared transport encryption.", affectedIds: [flow.id] });
   }
 
