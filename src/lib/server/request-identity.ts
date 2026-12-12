@@ -2,6 +2,7 @@ import "server-only";
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { HttpError } from "./http";
@@ -92,7 +93,7 @@ export async function resolveRequestIdentity(request: Request): Promise<RequestI
   const supabase = await createSupabaseServerClient();
   if (supabase) {
     const { data: { user }, error: userError } = await supabase.auth.getUser();
-    if (userError) throw new HttpError(503, "Request identity could not be verified.", { "retry-after": "30" });
+    if (userError && !isAuthSessionMissingError(userError)) throw new HttpError(503, "Request identity could not be verified.", { "retry-after": "30" });
     if (user && !user.is_anonymous && (user.email_confirmed_at || user.phone_confirmed_at)) {
       const { data: membership, error } = await supabase
         .from("workspace_members")

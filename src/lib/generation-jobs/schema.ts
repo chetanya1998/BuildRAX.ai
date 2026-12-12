@@ -2,6 +2,7 @@ import { z } from "zod";
 import { architecturePresentationSchema } from "@/lib/architecture-ir/snapshot";
 import { architectureIRSchema } from "@/lib/architecture-ir/schema";
 import { gatewayMetadataSchema } from "@/lib/ai/metadata";
+import { generationModelSchema } from "@/lib/ai/model-catalog";
 import { generationRequestSchema } from "@/lib/domain/schema";
 import { diagramSchema } from "@/lib/domain/schema";
 import { compiledContextBudgetSchema, omittedContextSchema } from "@/lib/intelligence/context";
@@ -16,6 +17,7 @@ export const createGenerationJobSchema = z.object({
   idempotencyKey: z.string().uuid(),
   request: generationRequestSchema,
   mode: generationModeSchema.default("auto"),
+  model: generationModelSchema.optional(),
 }).strict();
 
 export type GenerationMode = z.infer<typeof generationModeSchema>;
@@ -123,6 +125,9 @@ function publicFailureMessage(code: string | null) {
     case "configuration": return "Generation is not configured for the requested mode.";
     case "provider_timeout": return "Generation timed out before this stage completed.";
     case "provider_rate_limited": return "The generation provider is temporarily busy.";
+    case "provider_billing": return "The selected AI provider is out of credits. Try another model or choose Basic draft.";
+    case "model_unavailable": return "This model is temporarily unavailable. Try Auto or choose a different model.";
+    case "content_blocked": return "This prompt can’t be used to generate an architecture. Revise the request and try again.";
     case "invalid_model_output":
     case "semantic_validation_failed": return "The generated architecture did not pass validation.";
     default: return "Generation failed. Retry from the last completed stage.";

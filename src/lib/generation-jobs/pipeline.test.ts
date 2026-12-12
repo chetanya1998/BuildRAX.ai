@@ -39,6 +39,7 @@ const baseJob = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("AI_PROVIDER", "openai");
   vi.stubEnv("OPENAI_API_KEY", "");
   store.readGenerationJob.mockResolvedValue(baseJob);
   store.readGenerationStages.mockResolvedValue(new Map());
@@ -88,7 +89,7 @@ describe("resumable generation pipeline", () => {
     store.readGenerationJob.mockResolvedValue({ ...baseJob, mode: "provider", request_payload: providerPayload });
     store.leaseGenerationJob.mockResolvedValue({ job_id: jobId, request_payload: providerPayload, generation_mode: "provider", resume_stage: "accepted", run_version: 1, attempts: 1 });
 
-    await expect(processGenerationJob({ jobId, subjectKey })).rejects.toThrow("OPENAI_API_KEY");
+    await expect(processGenerationJob({ jobId, subjectKey })).rejects.toThrow("selected provider key is unavailable");
 
     expect(store.leaseGenerationJob).toHaveBeenCalledWith(expect.objectContaining({ provider: "deterministic" }));
     expect(store.failGenerationJob).toHaveBeenCalledWith(expect.objectContaining({ jobId, runVersion: 1, errorClass: "configuration" }));

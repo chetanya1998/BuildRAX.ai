@@ -6,7 +6,8 @@ import { architectureIRSchema, type ArchitectureIR } from "@/lib/architecture-ir
 import { createArchitectureSnapshot, presentationFromDiagram, type ArchitecturePresentation, type ArchitectureSnapshot } from "@/lib/architecture-ir/snapshot";
 import { validateArchitectureIR, type IRValidationResult } from "@/lib/architecture-ir/validator";
 import { AIOutputError, AISemanticValidationError } from "./errors";
-import { getAIProvider, type ArchitectureAIProvider } from "./provider";
+import { MockArchitectureProvider, type ArchitectureAIProvider } from "./provider";
+import { configuredAIProvider } from "./provider-config";
 import { buildInputTraceability } from "@/lib/intelligence/input";
 import type { TraceabilityBundle } from "@/lib/intelligence/schema";
 import type { ContextPack } from "@/lib/intelligence/context";
@@ -23,6 +24,13 @@ export type GenerationContext = {
   contextPack?: ContextPack;
   signal?: AbortSignal;
 };
+
+async function getAIProvider(): Promise<ArchitectureAIProvider> {
+  const config = configuredAIProvider();
+  if (!config) return new MockArchitectureProvider();
+  const { ResponsesArchitectureProvider } = await import("./openai-provider");
+  return new ResponsesArchitectureProvider(config);
+}
 
 export type GenerationResult = {
   ir: ArchitectureIR;

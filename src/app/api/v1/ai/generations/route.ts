@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { generationRequestSchema } from "@/lib/domain/schema";
 import { classifyAIError, AIContentBlockedError, AISemanticValidationError } from "@/lib/ai/errors";
 import { runArchitectureSynthesis } from "@/lib/ai/gateway";
+import { MockArchitectureProvider } from "@/lib/ai/provider";
+import { configuredAIProvider } from "@/lib/ai/provider-config";
 import { apiError, HttpError, inputValidationError, readJson } from "@/lib/server/http";
 import { recordGenerationRun } from "@/lib/server/ai-runs";
 import { assertSharedRateLimit } from "@/lib/server/rate-limit";
@@ -13,20 +15,25 @@ export const maxDuration = 30;
 export async function POST(request: Request) {
   const startedAt = Date.now();
   const requestId = crypto.randomUUID();
+  const config = configuredAIProvider();
+  const live = config?.id === "openai" ? config : undefined;
   let run: { provider: string; model: string; promptVersion: string; attempts: number } | undefined;
   try {
     if (process.env.NODE_ENV === "production") throw new HttpError(410, "Use /api/v1/generation-jobs to generate an architecture.");
-    const provider = process.env.OPENAI_API_KEY ? "openai" : "deterministic";
     await assertSharedRateLimit(request, "generation", {
       limit: 5,
       windowSeconds: 600,
-      costUnits: provider === "openai" ? 1 : 0,
-      provider: provider === "openai" ? provider : undefined,
+      costUnits: live ? 1 : 0,
+      provider: live?.id,
     });
     const parsed = generationRequestSchema.safeParse(await readJson(request));
     if (!parsed.success) return inputValidationError(parsed.error, requestId);
     const input = parsed.data;
-    const gateway = await runArchitectureSynthesis(input, { requestId, timeoutMs: 25_000, signal: request.signal });
+    const gateway = await runArchitectureSynthesis(input, {
+      requestId, timeoutMs: 25_000, signal: request.signal,
+      // OpenRouter requests go through the credit-metered queue, including in development.
+      provider: live ? undefined : new MockArchitectureProvider(),
+    });
     const result = gateway.data;
     const generationReceipt = createGenerationReceipt({
       requestId,
@@ -63,7 +70,7 @@ export async function POST(request: Request) {
     }, { headers: { "cache-control": "no-store", "x-request-id": requestId } });
   } catch (error) {
     if (error instanceof HttpError && error.status === 410) return apiError(error);
-    void recordGenerationRun({ requestId, provider: run?.provider ?? (process.env.OPENAI_API_KEY ? "openai" : "mock"), model: run?.model ?? (process.env.OPENAI_MODEL || (process.env.OPENAI_API_KEY ? "gpt-5.4-mini-2026-03-17" : "deterministic-ir-v1")), status: "failed", durationMs: Date.now() - startedAt, promptVersion: run?.promptVersion ?? "architecture-v1", attempts: run?.attempts ?? 1, errorClass: classifyAIError(error) });
+    void recordGenerationRun({ requestId, provider: run?.provider ?? live?.id ?? "mock", model: run?.model ?? live?.model ?? "deterministic-ir-v1", status: "failed", durationMs: Date.now() - startedAt, promptVersion: run?.promptVersion ?? "architecture-v1", attempts: run?.attempts ?? 1, errorClass: classifyAIError(error) });
     if (error instanceof AISemanticValidationError) {
       return NextResponse.json({ error: "The generated architecture could not be validated. Please refine the request and try again.", stage: "architecture-validation", requestId }, { status: 422, headers: { "x-request-id": requestId } });
     }

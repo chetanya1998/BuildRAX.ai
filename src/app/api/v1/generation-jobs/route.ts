@@ -11,8 +11,9 @@ export async function POST(request: Request) {
     const parsed = createGenerationJobSchema.safeParse(raw);
     if (!parsed.success) return inputValidationError(parsed.error);
     const identity = await resolveRequestIdentity(request);
-    const mode = generationModeFor(identity, parsed.data.mode, parsed.data.request.templateId);
-    const job = await createGenerationJob({ identity, idempotencyKey: parsed.data.idempotencyKey, request: parsed.data.request, mode, requestedMode: parsed.data.mode });
+    const { idempotencyKey, request: generationRequest, mode: requestedMode, model } = parsed.data;
+    const mode = generationModeFor(identity, requestedMode, generationRequest.templateId, model);
+    const job = await createGenerationJob({ identity, idempotencyKey, request: generationRequest, mode, requestedMode, model });
     return NextResponse.json({ job: { id: job.job_id, status: job.job_status, stage: "accepted", progress: job.job_progress } }, {
       status: job.job_status === "completed" ? 200 : 202,
       headers: { "cache-control": "no-store", location: `/api/v1/generation-jobs/${job.job_id}` },

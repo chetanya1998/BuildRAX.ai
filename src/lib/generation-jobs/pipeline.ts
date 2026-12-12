@@ -8,6 +8,8 @@ import { validateArchitectureIR } from "@/lib/architecture-ir/validator";
 import { AIGatewayConfigurationError, AI_GATEWAY_VERSION, gatewayMetadataSchema, runArchitectureSynthesis } from "@/lib/ai/gateway";
 import { AIContentBlockedError, classifyAIError } from "@/lib/ai/errors";
 import { ARCHITECTURE_PROMPT_VERSION, validateGeneratedIR } from "@/lib/ai/generation";
+import { generationModelSchema } from "@/lib/ai/model-catalog";
+import { rankGenerationModels } from "@/lib/ai/model-routing";
 import { diagramSchema, generationRequestSchema } from "@/lib/domain/schema";
 import { compileContextPack, contextBlocksFromTraceability, contextPackSchema } from "@/lib/intelligence/context";
 import { buildInputTraceability } from "@/lib/intelligence/input";
@@ -18,7 +20,7 @@ import { HttpError } from "@/lib/server/http";
 import { assertSharedRateScopes } from "@/lib/server/rate-limit";
 import { checkpointGenerationJob, completeGenerationJob, failGenerationJob, leaseGenerationJob, readCachedSynthesis, readGenerationJob, readGenerationStages } from "./store";
 import { generationModeSchema, generationResultSchema, generationValidationSchema } from "./schema";
-import { liveGenerationEnabled } from "./policy";
+import { generationCandidates } from "./policy";
 
 const progressByStage = { evidence: 12, requirements: 24, context: 38, rules: 50, synthesis: 68, validation: 82, layout: 94 } as const;
 const synthesisStageSchema = z.object({ ir: architectureIRSchema, meta: gatewayMetadataSchema, cacheVersion: z.string().optional(), cacheHit: z.boolean().optional() }).strict();
@@ -62,16 +64,16 @@ export async function processGenerationJob(options: { jobId: string; subjectKey:
   const existing = await readGenerationJob(options.jobId, options.subjectKey);
   if (["completed", "cancelled"].includes(existing.status)) return existing;
   const requestedMode = generationModeSchema.parse(existing.mode);
-  const providerEnabled = liveGenerationEnabled();
-  const useProvider = requestedMode === "provider" && !!existing.user_id && providerEnabled;
-  const provider = useProvider ? "openai" : "deterministic";
+  const model = generationModelSchema.optional().parse((existing.request_payload as { model?: unknown } | null)?.model);
+  const candidates = requestedMode === "provider" && existing.user_id ? generationCandidates(model) : [];
   const workerId = crypto.randomUUID();
-  const lease = await leaseGenerationJob({ jobId: options.jobId, subjectKey: options.subjectKey, workerId, provider });
+  // One live lease pool bounds concurrency even when Auto switches providers.
+  const lease = await leaseGenerationJob({ jobId: options.jobId, subjectKey: options.subjectKey, workerId, provider: candidates.length ? "architecture-ai" : "deterministic" });
   if (!lease) return readGenerationJob(options.jobId, options.subjectKey);
   const activeLease = lease;
 
   try {
-    if (requestedMode === "provider" && !providerEnabled) throw new AIGatewayConfigurationError("AI generation is disabled or OPENAI_API_KEY is unavailable.");
+    if (requestedMode === "provider" && !candidates.length) throw new AIGatewayConfigurationError("AI generation is disabled or the selected provider key is unavailable.");
     if (requestedMode === "provider" && !existing.user_id) throw new HttpError(403, "A signed-in account is required for AI generation.");
     const payload = activeLease.request_payload as { request?: unknown; mode?: unknown };
     const request = generationRequestSchema.parse(payload.request);
@@ -104,34 +106,49 @@ export async function processGenerationJob(options: { jobId: string; subjectKey:
       rules: evaluateArchitectureRules({ request, traceability }),
     })));
     const synthesis = await stage("synthesis", async () => {
-      if (!useProvider) {
+      if (!candidates.length) {
         return {
           ir: buildArchitectureIR(request),
           meta: { gatewayVersion: AI_GATEWAY_VERSION, requestId: options.jobId, task: "architecture-synthesis", provider: "deterministic", model: "buildrax-compiler-v1", durationMs: 0, attempts: 1, successfulCalls: 0, repairCalls: 0, usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUsd: 0 } },
         };
       }
-      const model = process.env.OPENAI_MODEL || "gpt-5.4-mini-2026-03-17";
-      const cacheVersion = ["moderated-v1", AI_GATEWAY_VERSION, ARCHITECTURE_PROMPT_VERSION, ARCHITECTURE_COMPILER_VERSION, SEMANTIC_CATALOG_VERSION, model].join(":");
-      const cached = await readCachedSynthesis(options.jobId, options.subjectKey, cacheVersion);
-      if (cached) {
-        try {
-          return {
-            ir: validateGeneratedIR(cached).ir, cacheVersion, cacheHit: true,
-            meta: { gatewayVersion: AI_GATEWAY_VERSION, requestId: options.jobId, task: "architecture-synthesis", provider: "openai", model, durationMs: 0, attempts: 0, successfulCalls: 0, repairCalls: 0, usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUsd: 0 } },
-          };
-        } catch { /* An invalid cache entry is treated as a miss. */ }
-      }
       const dailyLimit = Number(process.env.AI_MAX_DAILY_PROVIDER_CALLS ?? 200);
-      if (!Number.isInteger(dailyLimit) || dailyLimit < 2 || dailyLimit > 100_000) throw new AIGatewayConfigurationError("Provider budget is misconfigured.");
-      // Reserve both synthesis and its one possible repair before the first provider call.
-      const result = await runArchitectureSynthesis(request, {
-        requestId: options.jobId,
-        timeoutMs: 25_000,
-        admitLiveProvider: async () => {
-          await assertSharedRateScopes(["provider:openai:daily"], { limit: dailyLimit, costUnits: 2, costLimit: dailyLimit, windowSeconds: 86400 });
-        },
-      });
-      return { ir: result.data.ir, meta: result.meta, cacheVersion, cacheHit: false };
+      if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 100_000) throw new AIGatewayConfigurationError("Provider budget is misconfigured.");
+      const admit = (provider: string, costUnits: number) => assertSharedRateScopes([`provider:${provider}:daily`], { limit: dailyLimit, costUnits, costLimit: dailyLimit, windowSeconds: 86400 });
+      const ranked = await rankGenerationModels(candidates, request, () => admit("typesafe", 1));
+      const { ResponsesArchitectureProvider } = await import("@/lib/ai/openai-provider");
+      const signal = AbortSignal.timeout(43_000);
+
+      async function synthesize(config: (typeof candidates)[number]["config"]) {
+        const { id: provider, model: providerModel } = config;
+        const cacheVersion = ["model-routing-v1", provider, providerModel, AI_GATEWAY_VERSION, ARCHITECTURE_PROMPT_VERSION, ARCHITECTURE_COMPILER_VERSION, SEMANTIC_CATALOG_VERSION].join(":");
+        const cached = await readCachedSynthesis(options.jobId, options.subjectKey, cacheVersion);
+        if (cached) {
+          try {
+            return {
+              ir: validateGeneratedIR(cached).ir, cacheVersion, cacheHit: true,
+              meta: { gatewayVersion: AI_GATEWAY_VERSION, requestId: options.jobId, task: "architecture-synthesis", provider, model: providerModel, durationMs: 0, attempts: 0, successfulCalls: 0, repairCalls: 0, usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUsd: 0 } },
+            };
+          } catch { /* An invalid cache entry is treated as a miss. */ }
+        }
+        // Reserve synthesis, one repair, and any billable moderation calls.
+        const reservedCalls = provider === "openai" ? 2 : 5;
+        if (dailyLimit < reservedCalls) throw new AIGatewayConfigurationError("Provider budget is misconfigured.");
+        const result = await runArchitectureSynthesis(request, {
+          requestId: options.jobId, signal, timeoutMs: 38_000,
+          provider: new ResponsesArchitectureProvider(config),
+          admitLiveProvider: () => admit(provider, reservedCalls).then(() => undefined),
+        });
+        return { ir: result.data.ir, meta: result.meta, cacheVersion, cacheHit: false };
+      }
+
+      try { return await synthesize(ranked[0].config); }
+      catch (error) {
+        const status = error && typeof error === "object" && "status" in error ? error.status : undefined;
+        // Explicit model selections and content blocks never switch providers.
+        if (!ranked[1] || signal.aborted || typeof status !== "number" || ![404, 429, 500, 502, 503, 529].includes(status)) throw error;
+        return synthesize(ranked[1].config);
+      }
     });
     const parsedSynthesis = synthesisStageSchema.parse(synthesis);
     const ir = parsedSynthesis.ir;

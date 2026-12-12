@@ -36,12 +36,6 @@ export class MockArchitectureProvider implements ArchitectureAIProvider {
   }
 }
 
-export async function getAIProvider(): Promise<ArchitectureAIProvider> {
-  if (!process.env.OPENAI_API_KEY) return new MockArchitectureProvider();
-  const { OpenAIArchitectureProvider } = await import("./openai-provider");
-  return new OpenAIArchitectureProvider();
-}
-
 export function reviewDiagram(diagram: Diagram): ReviewFinding[] {
   const findings: ReviewFinding[] = [];
   const hasIdp = diagram.nodes.some((node) => node.semanticType === "identity-provider");

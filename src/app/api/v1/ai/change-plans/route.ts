@@ -3,7 +3,7 @@ import { diagramSchema } from "@/lib/domain/schema";
 import { runChangePlanning } from "@/lib/ai/gateway";
 import { apiError, HttpError, readJson } from "@/lib/server/http";
 import { assertSharedRateLimit } from "@/lib/server/rate-limit";
-import { liveGenerationEnabled } from "@/lib/generation-jobs/policy";
+import { liveGenerationConfig } from "@/lib/generation-jobs/policy";
 import { accountUsage, admitEditCredit, refundEditCredit } from "@/lib/billing/usage";
 import { AIContentBlockedError } from "@/lib/ai/errors";
 import { z } from "zod";
@@ -19,8 +19,8 @@ export async function POST(request: Request) {
   let charged: { userId: string; requestId: string } | undefined;
   try {
     const input = requestSchema.parse(await readJson(request));
-    const live = liveGenerationEnabled();
-    const { identity } = await assertSharedRateLimit(request, "change-plan", { limit: 12, windowSeconds: 600, costUnits: live ? 1 : 0, provider: live ? "openai" : undefined });
+    const live = liveGenerationConfig();
+    const { identity } = await assertSharedRateLimit(request, "change-plan", { limit: 12, windowSeconds: 600, costUnits: live && live.id !== "openai" ? 3 : Number(Boolean(live)), provider: live?.id });
     if (!live) {
       const result = await runChangePlanning({ diagram: input.diagram, command: input.command }, { signal: request.signal });
       return NextResponse.json({ plan: result.data, meta: result.meta, reply: "Here’s a basic rules-based suggestion. Live AI is unavailable." });
@@ -29,8 +29,8 @@ export async function POST(request: Request) {
     const requestId = input.requestId ?? crypto.randomUUID();
     await admitEditCredit(identity.userId, requestId);
     charged = { userId: identity.userId, requestId };
-    const { OpenAIArchitectureProvider } = await import("@/lib/ai/openai-provider");
-    const result = await new OpenAIArchitectureProvider().proposeEdit(input.diagram, input.command, input.history ?? [], AbortSignal.any([request.signal, AbortSignal.timeout(25_000)]));
+    const { ResponsesArchitectureProvider } = await import("@/lib/ai/openai-provider");
+    const result = await new ResponsesArchitectureProvider(live).proposeEdit(input.diagram, input.command, input.history ?? [], AbortSignal.any([request.signal, AbortSignal.timeout(25_000)]));
     const usage = await accountUsage(identity.userId).catch(() => null);
     return NextResponse.json({ ...result, usage }, { headers: { "cache-control": "no-store" } });
   } catch (error) {

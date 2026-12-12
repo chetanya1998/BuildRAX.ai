@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthSessionMissingError } from "@supabase/supabase-js";
 
 const supabase = vi.hoisted(() => ({ createSupabaseServerClient: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: supabase.createSupabaseServerClient }));
@@ -31,6 +32,9 @@ afterEach(() => {
 
 describe("signed request identity", () => {
   it("issues and resolves an expiring signed guest cookie", async () => {
+    supabase.createSupabaseServerClient.mockResolvedValue({
+      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null }, error: new AuthSessionMissingError() }) },
+    });
     const issued = issueGuestIdentity(60_000);
     const verified = verifyGuestIdentity(issued.token);
     const identity = await resolveRequestIdentity(new Request("http://localhost", {

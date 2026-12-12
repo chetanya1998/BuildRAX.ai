@@ -10,6 +10,7 @@ import { AIOutputError } from "./errors";
 import { generateArchitecture, type GenerationResult } from "./generation";
 import { AI_GATEWAY_VERSION, gatewayMetadataSchema, usageSchema, type AITask } from "./metadata";
 import { documentArchitectureIR, reviewArchitectureIR, type ArchitectureAIProvider } from "./provider";
+import { configuredAIProvider } from "./provider-config";
 
 export { AI_GATEWAY_VERSION, aiTaskSchema, gatewayMetadataSchema } from "./metadata";
 export type { AITask, GatewayMetadata } from "./metadata";
@@ -137,7 +138,7 @@ export async function runArchitectureSynthesis(input: unknown, options: Executio
     inputSchema: generationRequestSchema,
     outputSchema: generationResultSchema as z.ZodType<GenerationResult>,
     runner: async (request, context) => {
-      if (process.env.NODE_ENV === "production" && process.env.OPENAI_API_KEY && !options.provider && !options.admitLiveProvider) {
+      if (process.env.NODE_ENV === "production" && configuredAIProvider() && !options.provider && !options.admitLiveProvider) {
         throw new AIGatewayConfigurationError("Live AI requires an admitted generation job.");
       }
       await options.admitLiveProvider?.();

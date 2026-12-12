@@ -89,9 +89,10 @@ describe("controlled AI gateway", () => {
     })).toThrow();
   });
 
-  it("blocks live production AI unless a durable job admits it", async () => {
+  it.each([["openai", "OPENAI_API_KEY"], ["openrouter", "OPENROUTER_API_KEY"]])("blocks live production %s unless a durable job admits it", async (provider, keyName) => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("OPENAI_API_KEY", "fixture");
+    vi.stubEnv("AI_PROVIDER", provider);
+    vi.stubEnv(keyName, "fixture");
     vi.stubEnv("RATE_LIMIT_HMAC_SECRET", "a".repeat(32));
     vi.stubEnv("GENERATION_RECEIPT_SECRET", "b".repeat(32));
     await expect(runArchitectureSynthesis(request)).rejects.toThrow("requires an admitted generation job");

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, LayoutTemplate, PencilRuler } from "lucide-react";
+import { ArrowRight, ChevronDown, LayoutTemplate, PencilRuler, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { captureProductEvent } from "@/lib/analytics/product";
@@ -16,12 +16,14 @@ import { publicGenerationJobSchema } from "@/lib/generation-jobs/schema";
 import type { TraceabilityBundle } from "@/lib/intelligence/schema";
 import { saveDraft } from "@/lib/storage/drafts";
 import { useHydrated } from "@/lib/ui/use-hydrated";
+import { claudeModel, freeGenerationModels, generationModelLabel, generationModelSchema, type GenerationModel, type GenerationModelAvailability } from "@/lib/ai/model-catalog";
 import styles from "./start.module.css";
 
 const inputStorageKey = "buildrax-start-input";
 const examplePrompt = "Design a booking app for small clinics. Patients book online, staff manage schedules, and double bookings must be prevented.";
 type ComposerInput = {
   prompt: string;
+  model: GenerationModel;
   productType: string;
   preferredStack: string;
   cloudProvider: string;
@@ -29,7 +31,8 @@ type ComposerInput = {
   tenancy: NonNullable<GenerationRequest["tenancy"]> | "";
   dataSensitivity: NonNullable<GenerationRequest["dataSensitivity"]> | "";
 };
-const emptyInput: ComposerInput = { prompt: "", productType: "", preferredStack: "", cloudProvider: "", scale: "", tenancy: "", dataSensitivity: "" };
+const emptyInput: ComposerInput = { prompt: "", model: "auto", productType: "", preferredStack: "", cloudProvider: "", scale: "", tenancy: "", dataSensitivity: "" };
+const unavailableModels = { openrouter: false, claude: false, paidAuto: false };
 const subscribeToInput = () => () => undefined;
 const emptySnapshot = () => null;
 
@@ -39,11 +42,15 @@ function readInputSnapshot() {
 
 function readInput(snapshot: string | null): ComposerInput {
   if (!snapshot) return emptyInput;
-  try { return { ...emptyInput, ...JSON.parse(snapshot) }; } catch { return emptyInput; }
+  try {
+    const input = { ...emptyInput, ...JSON.parse(snapshot) };
+    return { ...input, model: generationModelSchema.catch("auto").parse(input.model) };
+  } catch { return emptyInput; }
 }
 
 const fieldLabels: Record<string, string> = {
   prompt: "Architecture description",
+  model: "Generation model",
   productType: "Product type",
   preferredStack: "Preferred stack",
   cloudProvider: "Cloud provider",
@@ -79,19 +86,20 @@ type CompletedGeneration = {
 };
 
 const stageMessages: Record<string, string> = {
-  accepted: "Starting your draft…",
-  evidence: "Reading your prompt…",
-  requirements: "Identifying requirements…",
-  context: "Preparing your constraints…",
-  rules: "Choosing architecture patterns…",
-  synthesis: "Designing components and flows…",
-  validation: "Checking the architecture…",
-  layout: "Arranging the canvas…",
+  accepted: "Waiting for a generation slot…",
+  evidence: "Identifying requirements…",
+  requirements: "Preparing your constraints…",
+  context: "Choosing architecture patterns…",
+  rules: "Designing components and data flows…",
+  synthesis: "Checking the architecture…",
+  validation: "Arranging the canvas…",
+  layout: "Preparing the draft…",
   published: "The architecture is ready to inspect.",
 };
 
 function waitForPoll(signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
+    signal.throwIfAborted();
     const onAbort = () => {
       window.clearTimeout(timeout);
       reject(new DOMException("Polling cancelled", "AbortError"));
@@ -104,15 +112,16 @@ function waitForPoll(signal: AbortSignal) {
   });
 }
 
-export function StartExperience({ initialTemplate, authenticated = false }: { initialTemplate?: string; authenticated?: boolean }) {
+export function StartExperience({ initialTemplate, authenticated = false, models = unavailableModels }: { initialTemplate?: string; authenticated?: boolean; models?: GenerationModelAvailability }) {
   const router = useRouter();
   const snapshot = useSyncExternalStore(subscribeToInput, readInputSnapshot, emptySnapshot);
   const [editedInput, setEditedInput] = useState<ComposerInput | null>(null);
   const input = editedInput ?? readInput(snapshot);
   const { prompt, productType, preferredStack, cloudProvider, scale, tenancy, dataSensitivity } = input;
-  const [state, setState] = useState<"idle" | "generating" | "opening" | "error" | "cancelled">("idle");
+  const [state, setState] = useState<"idle" | "generating" | "opening" | "cancelling" | "error" | "cancelled">("idle");
   const [message, setMessage] = useState("");
   const [progress, setProgress] = useState(0);
+  const [usedModel, setUsedModel] = useState<string | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [recovery, setRecovery] = useState<"retry" | "resume" | null>(null);
   const operation = useRef(0);
@@ -125,6 +134,10 @@ export function StartExperience({ initialTemplate, authenticated = false }: { in
   const [completedGeneration, setCompletedGeneration] = useState<CompletedGeneration | null>(null);
   const hydrated = useHydrated();
   const selected = getTemplate(initialTemplate ?? "");
+  const canUseAuto = authenticated && (models.openrouter || models.paidAuto);
+  const availableSelection = input.model === "auto" || input.model === "basic" || (input.model === "claude" ? models.claude : models.openrouter);
+  const model = authenticated ? (availableSelection ? input.model : "auto") : "basic";
+  const activeModelLabel = usedModel ?? (model === "auto" && (!canUseAuto || selected) ? "Basic draft" : generationModelLabel(model));
 
   function editInput<Key extends keyof ComposerInput>(key: Key, value: ComposerInput[Key]) {
     operation.current += 1;
@@ -134,6 +147,7 @@ export function StartExperience({ initialTemplate, authenticated = false }: { in
     setEditedInput(next);
     setActiveJobId(null);
     setCompletedGeneration(null);
+    setUsedModel(null);
     setState("idle");
     try { sessionStorage.setItem(inputStorageKey, JSON.stringify(next)); } catch { /* Keep editing in memory. */ }
   }
@@ -200,18 +214,23 @@ export function StartExperience({ initialTemplate, authenticated = false }: { in
     router.push(`/draft/${draftId}`);
   }
 
-  async function monitorGeneration(jobId: string, headers: Record<string, string>, currentOperation: number, signal: AbortSignal) {
+  async function monitorGeneration(jobId: string, headers: Record<string, string>, currentOperation: number, signal: AbortSignal, workerError: () => string | undefined) {
+    const deadline = Date.now() + 75_000;
     while (operation.current === currentOperation) {
-      const response = await fetch(`/api/v1/generation-jobs/${jobId}`, { headers, signal });
+      const response = await fetch(`/api/v1/generation-jobs/${jobId}`, { headers, signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]) });
       const body = await responseBody(response);
+      if (operation.current !== currentOperation) return;
       if (!response.ok) throw new Error(responseError(response, body));
       const parsed = publicGenerationJobSchema.safeParse(body && typeof body === "object" ? (body as { job?: unknown }).job : undefined);
       if (!parsed.success) throw new Error("Generation returned an invalid status payload.");
       const job = parsed.data;
       setProgress(job.progress);
-      setMessage(stageMessages[job.stage] ?? "Generation is progressing…");
+      setMessage(job.status === "running" && job.stage === "accepted" ? "Reading your prompt…" : stageMessages[job.stage]);
       if (job.status === "completed") {
         if (!job.result) throw new Error("Generation completed without a validated result.");
+        const { provider, model: actualModel } = job.result.meta;
+        const freeModel = freeGenerationModels.find(({ model }) => model === actualModel);
+        setUsedModel(freeModel?.label ?? (provider === "deterministic" ? "Basic draft" : provider === "anthropic" ? "Claude" : actualModel));
         captureProductEvent("generation_completed");
         setRecovery(null);
         await openCompletedGeneration({ artifact: job.result.artifact, sourcePrompt: activePrompt.current });
@@ -227,6 +246,9 @@ export function StartExperience({ initialTemplate, authenticated = false }: { in
         setMessage("Generation was cancelled. Completed stages are retained for retry.");
         return;
       }
+      const failure = job.status === "queued" && workerError();
+      if (failure) throw new Error(failure);
+      if (Date.now() >= deadline) throw new Error("Generation is taking longer than expected. Resume status to check your draft.");
       await waitForPoll(signal);
     }
   }
@@ -239,17 +261,19 @@ export function StartExperience({ initialTemplate, authenticated = false }: { in
     const currentOperation = ++operation.current;
     setState("generating");
     setRecovery(null);
-    setMessage("Starting the durable generation workflow…");
+    setMessage(stageMessages.accepted);
+    let startError: string | undefined;
     void fetch(`/api/v1/generation-jobs/${jobId}/run`, { method: "POST", headers, signal: controller.signal })
-      .catch(() => undefined);
+      .then(async (response) => { if (!response.ok) startError = responseError(response, await responseBody(response)); })
+      .catch(() => { startError = "Could not start the generation worker. Resume status to try again."; });
     try {
-      await monitorGeneration(jobId, headers, currentOperation, controller.signal);
+      await monitorGeneration(jobId, headers, currentOperation, controller.signal, () => startError);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       if (operation.current !== currentOperation) return;
       setRecovery((current) => current ?? "resume");
       setState("error");
-      setMessage(error instanceof Error ? error.message : "Could not read generation progress.");
+      setMessage(error instanceof Error && error.name !== "TimeoutError" ? error.message : "Could not read generation progress. Resume status to check your draft.");
     }
   }
 
@@ -262,9 +286,10 @@ export function StartExperience({ initialTemplate, authenticated = false }: { in
     setState("generating");
     setActiveJobId(null);
     setCompletedGeneration(null);
+    setUsedModel(null);
     setRecovery(null);
     setProgress(0);
-    setMessage(stageMessages.accepted);
+    setMessage("Submitting your prompt…");
     try {
       const basePrompt = prompt.trim().length ? prompt : selected!.description;
       const headers = await generationHeaders();
@@ -284,7 +309,8 @@ export function StartExperience({ initialTemplate, authenticated = false }: { in
         body: JSON.stringify({
           idempotencyKey: crypto.randomUUID(),
           request,
-          mode: "auto",
+          mode: authenticated && model !== "auto" && model !== "basic" ? "provider" : "auto",
+          ...(authenticated ? { model } : {}),
         }),
       });
       const body = await responseBody(response);
@@ -305,6 +331,7 @@ export function StartExperience({ initialTemplate, authenticated = false }: { in
     if (!activeJobId) return;
     operation.current += 1;
     pollController.current?.abort();
+    setState("cancelling");
     setMessage("Cancelling generation…");
     try {
       const headers = await generationHeaders();
@@ -323,6 +350,8 @@ export function StartExperience({ initialTemplate, authenticated = false }: { in
 
   async function recoverGeneration() {
     if (!activeJobId) return;
+    setState("generating");
+    setMessage(recovery === "retry" ? "Retrying from the last completed step…" : "Checking generation status…");
     try {
       if (recovery === "retry") {
         const headers = await generationHeaders();
@@ -349,6 +378,8 @@ export function StartExperience({ initialTemplate, authenticated = false }: { in
   async function openStarter(fromTemplate = false) {
     setCompletedGeneration(null);
     setActiveJobId(null);
+    setUsedModel(null);
+    setProgress(0);
     setState("opening");
     setMessage("Opening your canvas…");
     try {
@@ -362,7 +393,7 @@ export function StartExperience({ initialTemplate, authenticated = false }: { in
   }
 
   const generating = state === "generating";
-  const busy = generating || state === "opening";
+  const busy = generating || state === "opening" || state === "cancelling";
   return <div>
       {selected && <div className={styles.selectedTemplate}>
         <div><strong>{selected.name}</strong><span>{selected.description}</span></div>
@@ -373,16 +404,36 @@ export function StartExperience({ initialTemplate, authenticated = false }: { in
         <textarea id="architecture-prompt" maxLength={3000} value={prompt} readOnly={!hydrated} disabled={busy} onChange={(event) => editInput("prompt", event.target.value)} placeholder="A booking app for small clinics…" />
         <div className={styles.composerFooter}>
           <div className={styles.composerTools}>
+            <label className={styles.modelPicker}>
+              <Sparkles size={15} aria-hidden="true" />
+              <span className="sr-only">Generation model</span>
+              <select value={model} disabled={!hydrated || busy} onChange={(event) => editInput("model", generationModelSchema.parse(event.target.value))}>
+                <option value="auto" disabled={!authenticated}>Auto</option>
+                <option value="basic">Basic draft</option>
+                <optgroup label={authenticated && !models.openrouter ? "OpenRouter · Setup required" : "OpenRouter · Free models"} disabled={!authenticated || !models.openrouter}>
+                  {freeGenerationModels.map(({ id, label }) => <option value={id} key={id}>{label} · Free</option>)}
+                </optgroup>
+                <optgroup label={authenticated && !models.claude ? "Anthropic · Setup required" : "Anthropic · Paid model"} disabled={!authenticated || !models.claude}>
+                  <option value={claudeModel.id}>Claude · Paid</option>
+                </optgroup>
+              </select>
+              <ChevronDown size={14} aria-hidden="true" />
+            </label>
             <Button variant="tertiary" onClick={() => editInput("prompt", examplePrompt)} disabled={!hydrated || busy}>Try an example</Button>
             {generating && activeJobId && <Button variant="tertiary" onClick={cancelGeneration}>Cancel generation</Button>}
           </div>
           <div className={styles.composerActions}>
-            {generating ? <Button disabled>Generating architecture…</Button> : state === "opening" ? <Button disabled>Opening canvas…</Button> : state === "error" && completedGeneration ? <Button onClick={() => void openCompletedGeneration(completedGeneration)}>Retry opening canvas <ArrowRight size={15} /></Button> : (state === "error" || state === "cancelled") && recovery && activeJobId ? <Button onClick={recoverGeneration}>{recovery === "retry" ? "Retry generation" : "Resume status"} <ArrowRight size={15} /></Button> : <Button onClick={generate} disabled={!hydrated}>{selected ? "Adapt template" : "Generate architecture"} <ArrowRight size={15} /></Button>}
+            {busy ? <Button disabled>{state === "opening" ? "Opening canvas…" : state === "cancelling" ? "Cancelling…" : "Generating architecture…"}</Button> : state === "error" && completedGeneration ? <Button onClick={() => void openCompletedGeneration(completedGeneration)}>Retry opening canvas <ArrowRight size={15} /></Button> : (state === "error" || state === "cancelled") && recovery && activeJobId ? <Button onClick={recoverGeneration}>{recovery === "retry" ? "Retry generation" : "Resume status"} <ArrowRight size={15} /></Button> : <Button onClick={generate} disabled={!hydrated}>{selected ? "Adapt template" : "Generate architecture"} <ArrowRight size={15} /></Button>}
           </div>
         </div>
-        {state !== "idle" && <div className={`${styles.status} ${state === "error" ? styles.error : ""}`} role="status">
-          {busy && <span className={styles.spinner} aria-hidden="true" />}{message}{generating && progress > 0 ? ` ${progress}%` : ""}
+        {state !== "idle" && <div className={`${styles.status} ${state === "error" ? styles.error : ""}`}>
+          <div className={styles.statusLine}>
+            <div role="status">{busy && <span className={styles.spinner} aria-hidden="true" />}{message}</div>
+            {busy && (activeJobId || generating) && <span className={styles.statusModel}>{activeModelLabel}{progress > 0 ? ` · ${progress}%` : ""}</span>}
+          </div>
+          {busy && (activeJobId || generating) && <progress className={styles.progress} aria-label="Architecture generation progress" max={100} value={progress > 0 ? progress : undefined} />}
         </div>}
+        {authenticated && !busy && state !== "error" && model === "auto" && <p className={styles.modelHint}>{selected ? "Auto starts with the template. Choose a model for an AI adaptation." : canUseAuto ? (models.paidAuto ? "Auto chooses between free models and Claude." : "Auto chooses a free model for your prompt.") : "Auto uses a basic draft while AI models are unavailable."}</p>}
       </div>
       <details className={styles.contextPanel}>
         <summary>Add constraints <span>Optional</span></summary>

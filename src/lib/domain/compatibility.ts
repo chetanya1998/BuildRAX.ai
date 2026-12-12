@@ -1,6 +1,6 @@
 import type { ArchitectureNode, Connector } from "./schema";
 
-const allowedTargets: Record<ArchitectureNode["category"], ArchitectureNode["category"][]> = {
+export const connectionCategoryTargets: Record<ArchitectureNode["category"], ArchitectureNode["category"][]> = {
   client: ["client", "networking", "compute", "messaging", "security"],
   networking: ["compute", "messaging", "security", "networking"],
   compute: ["compute", "data", "messaging", "ai", "security", "devops"],
@@ -48,7 +48,7 @@ export function validateConnection(source: ArchitectureNode, target: Architectur
   const isObjectTransfer = target.semanticType === "object-storage" && (source.category === "client" || source.semanticType === "cdn");
   const isLocalStorage = source.category === "client" && target.semanticType === "local-data-store";
   const isAgentGateway = source.category === "ai" && target.semanticType === "api-gateway";
-  if (!isDatabaseChangeCapture && !isObjectTransfer && !isLocalStorage && !isAgentGateway && !allowedTargets[source.category].includes(target.category) && !supportsTypedDelivery(source, target, type)) {
+  if (!isDatabaseChangeCapture && !isObjectTransfer && !isLocalStorage && !isAgentGateway && !connectionCategoryTargets[source.category].includes(target.category) && !supportsTypedDelivery(source, target, type)) {
     return { valid: false, reason: `${source.category} components do not normally connect directly to ${target.category}.` };
   }
   return { valid: true, reason: "Compatible semantic connection." };

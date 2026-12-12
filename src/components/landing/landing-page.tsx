@@ -8,6 +8,7 @@ import { Brand } from "@/components/ui/brand";
 import { ButtonLink } from "@/components/ui/button";
 import { AnalyticsPreference } from "@/components/analytics/product-analytics";
 import type { PlanPolicy } from "@/lib/billing/plans";
+import type { GenerationModelAvailability } from "@/lib/ai/model-catalog";
 import { getTemplate, templates } from "@/lib/domain/templates";
 import { mcpAgents } from "@/lib/mcp/architecture-server";
 import { LandingHeader } from "./landing-header";
@@ -52,7 +53,7 @@ function ArchitecturePreview() {
   </figure>;
 }
 
-export function LandingPage({ authenticated, template, pricing }: { authenticated: boolean; template?: string; pricing: PlanPolicy[] }) {
+export function LandingPage({ authenticated, template, pricing, models }: { authenticated: boolean; template?: string; pricing: PlanPolicy[]; models: GenerationModelAvailability }) {
   return <div className={styles.home}>
     <a href="#main" className="skip-link">Skip to content</a>
     <LandingHeader startHref="#design" />
@@ -63,7 +64,7 @@ export function LandingPage({ authenticated, template, pricing }: { authenticate
           <h1><span><span>Design the system.</span></span>{" "}<span><span>Then build it.</span></span></h1>
           <p>Turn a prompt into an editable architecture your coding agent can build from.</p>
         </div>
-        <StartExperience key={template} initialTemplate={template} authenticated={authenticated} />
+        <StartExperience key={template} initialTemplate={template} authenticated={authenticated} models={models} />
         {authenticated && <AccountUsageSummary />}
       </section>
 

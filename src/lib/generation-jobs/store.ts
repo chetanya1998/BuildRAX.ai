@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { GenerationModel } from "@/lib/ai/model-catalog";
 import { canonicalSha256 } from "@/lib/architecture-ir/snapshot";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { HttpError } from "@/lib/server/http";
@@ -23,9 +24,10 @@ export async function createGenerationJob(options: {
   request: unknown;
   mode: GenerationMode;
   requestedMode: GenerationMode;
+  model?: GenerationModel;
 }) {
   const admin = adminClient();
-  const payload = { request: options.request, mode: options.requestedMode };
+  const payload = { request: options.request, mode: options.requestedMode, ...(options.model && { model: options.model }) };
   const checksum = await canonicalSha256(payload);
   const args = {
     target_subject: options.identity.subjectKey,

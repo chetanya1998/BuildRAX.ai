@@ -167,6 +167,32 @@ describe("new architecture journey", () => {
     expect(push).toHaveBeenCalledWith(`/draft/${generatedDiagram.id}`);
   });
 
+  it("submits the selected live model and reports server-side generation progress", async () => {
+    const jobId = "33333333-3333-4333-8333-333333333333";
+    let polls = 0;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/v1/generation-jobs") {
+        expect(JSON.parse(init?.body as string)).toMatchObject({ model: "nemotron", mode: "provider" });
+        return Response.json({ job: { id: jobId } }, { status: 202 });
+      }
+      if (url.endsWith("/run")) return Response.json({ job: { status: "running" } }, { status: 202 });
+      if (url.endsWith(jobId)) {
+        const { job } = await completedJobResponse().json();
+        return polls++ === 0 ? Response.json({ job: { ...job, status: "running", stage: "rules", progress: 50, result: null } }) : Response.json({ job });
+      }
+      if (url === "/api/v1/projects") return Response.json({ project: { projectId: "project-one" } }, { status: 201 });
+      throw new Error(`Unexpected test request ${url}`);
+    });
+    render(<StartExperience authenticated models={{ openrouter: true, claude: true, paidAuto: false }} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Generation model" }), { target: { value: "nemotron" } });
+    fireEvent.change(screen.getByLabelText("Architecture prompt"), { target: { value: generationRequest.prompt } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate architecture" }));
+    expect(await screen.findByText("Designing components and data flows…")).toBeVisible();
+    expect(screen.getByRole("progressbar", { name: "Architecture generation progress" })).toHaveAttribute("value", "50");
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/projects/project-one/canvas"));
+  });
+
   it("cancels active work and retries from retained checkpoints", async () => {
     let retried = false;
     vi.mocked(fetch).mockImplementation((input, init) => {
