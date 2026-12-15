@@ -57,7 +57,7 @@ test("keeps the header focused and opens MCP from the landing workflow", async (
 
 test("connects a coding agent from Handoff with a real MCP snapshot", async ({ page }) => {
   await page.goto("/case-studies/notion");
-  await page.getByRole("button", { name: "Edit a copy", exact: true }).click();
+  await page.getByRole("button", { name: "Open architecture", exact: true }).click();
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await page.getByRole("button", { name: "Handoff" }).click();
   const handoff = page.getByRole("complementary", { name: "Handoff to coding agent" });

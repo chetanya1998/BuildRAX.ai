@@ -36,6 +36,13 @@ function buildResult(request: GenerationRequest) {
 }
 
 export async function installGenerationJobFixture(page: Page, options?: { creationError?: { status: number; body: unknown; retryAfter?: string }; beforeCreation?: Promise<void>; beforeCompletion?: Promise<void> }) {
+  // The local AI preview defaults to Auto and uses a different endpoint.
+  // Exercise the queued job API here without making any provider requests.
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("buildrax-start-input")) {
+      sessionStorage.setItem("buildrax-start-input", JSON.stringify({ model: "basic" }));
+    }
+  });
   const tracker = { creationRequests: 0, statusReads: 0, result: null as ReturnType<typeof buildResult> | null };
   await page.route("**/api/v1/guest-session", async (route) => {
     await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ expiresAt: Date.now() + 60_000 }) });

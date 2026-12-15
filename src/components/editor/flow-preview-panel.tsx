@@ -293,6 +293,7 @@ export function FlowPreviewPanel({ highLevelNodes, featureMode, initialWalk, rem
       </section>}
 
       {step && <section className={styles.previewStep} aria-label="Current step">
+        {feature && <h3>{step.purpose ?? feature[0]}</h3>}
         <div className={styles.stepFocus} key={activeEdge ?? index}>
           <div><strong>Starts here · {step.arc?.from.name ?? step.to.name}</strong>
             <p>{step.arc ? "This part passes the work along." : "This part handles the work internally."}</p></div>
@@ -303,7 +304,7 @@ export function FlowPreviewPanel({ highLevelNodes, featureMode, initialWalk, rem
         {next && <p className={styles.previewNarration}>Next, {next.to.name} takes over.</p>}
         <details className={styles.previewDetails}><summary>How this step works</summary>
           <p>{introduction}</p>
-          {purpose && <p>{purpose}</p>}
+          {purpose && purpose!==step.purpose && <p>{purpose}</p>}
           {movement && <p>{movement.input} {movement.output}</p>}
         </details>
         {step.revisit && <p>This connection leads to a part already shown.</p>}
