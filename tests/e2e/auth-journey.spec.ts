@@ -21,7 +21,7 @@ test("signup and sign-in share an email-only form and keep the guest destination
   await page.goto("/sign-in?mode=signup&next=%2Fdraft%2Fexample%3Fmigrate%3D1");
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { name: "Continue to BuildRAX" })).toBeVisible();
-  await expect(main.getByRole("button", { name: "Send me a code" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Email me a sign-in link or code" })).toBeVisible();
   await expect(main.getByText(/Google|GitHub/)).toHaveCount(0);
   await expect(main.getByRole("link", { name: "Continue without signing in" })).toHaveAttribute("href", "/draft/example");
 });
@@ -47,7 +47,7 @@ test("one email request and one code verification finish on the same browser hos
   });
 
   await page.goto("/sign-in?next=%2Fsystem-design");
-  const send = page.getByRole("button", { name: "Send me a code" });
+  const send = page.getByRole("button", { name: "Email me a sign-in link or code" });
   test.skip(await send.isDisabled(), "Requires browser Supabase configuration in the local preview");
   const entryUrl = page.url();
   await page.getByLabel("Email address").fill(user.email);

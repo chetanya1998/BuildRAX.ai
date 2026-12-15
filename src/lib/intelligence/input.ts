@@ -32,9 +32,9 @@ export function functionalRequirementsFromDescription(description: string) {
     .filter(Boolean);
   const requirements = (statements.length ? statements : [normalized]).flatMap((item) => splitRequirement(item));
 
-  // The Architecture IR contract allows at most 30 functional requirements.
+  // Repack long lists to fit the architecture contract.
   // Repack highly fragmented prose instead of dropping any user text.
-  return requirements.length <= 30 ? requirements : splitRequirement(normalized);
+  return requirements.length <= 100 ? requirements : splitRequirement(normalized);
 }
 
 function stableHash(value: string) {

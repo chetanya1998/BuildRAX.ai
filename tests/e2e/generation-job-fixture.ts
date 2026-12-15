@@ -35,14 +35,16 @@ function buildResult(request: GenerationRequest) {
   };
 }
 
-export async function installGenerationJobFixture(page: Page, options?: { creationError?: { status: number; body: unknown; retryAfter?: string } }) {
-  const tracker = { statusReads: 0, result: null as ReturnType<typeof buildResult> | null };
+export async function installGenerationJobFixture(page: Page, options?: { creationError?: { status: number; body: unknown; retryAfter?: string }; beforeCreation?: Promise<void>; beforeCompletion?: Promise<void> }) {
+  const tracker = { creationRequests: 0, statusReads: 0, result: null as ReturnType<typeof buildResult> | null };
   await page.route("**/api/v1/guest-session", async (route) => {
     await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ expiresAt: Date.now() + 60_000 }) });
   });
   await page.route("**/api/v1/generation-jobs**", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/v1/generation-jobs" && route.request().method() === "POST") {
+      tracker.creationRequests += 1;
+      await options?.beforeCreation;
       if (options?.creationError) {
         await route.fulfill({
           status: options.creationError.status,
@@ -63,6 +65,7 @@ export async function installGenerationJobFixture(page: Page, options?: { creati
     }
     tracker.statusReads += 1;
     const completed = tracker.statusReads > 1;
+    if (completed) await options?.beforeCompletion;
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ job: {
       id: generationFixtureJobId,
       status: completed ? "completed" : "running",

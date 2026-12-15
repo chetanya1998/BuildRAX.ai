@@ -35,6 +35,20 @@ export function generationCandidates(choice?: GenerationModel): { choice: string
   });
 }
 
+// The free pool can find another provider during congestion. It shares
+// the account's daily cap, so the local route stops on daily exhaustion.
+export function localFreeCandidates(choice: GenerationModel) {
+  const candidates = generationCandidates(choice).filter(({config}) =>
+    config.id === "openrouter" && config.model.endsWith(":free"));
+  const first = candidates[0];
+  if (!first || choice !== "auto") return candidates;
+  const fallback = (choice: string, model: "openrouter/free" | `${string}:free`) => ({
+    choice,
+    config: { ...first.config, model, freeFormat: "json_schema" as const },
+  });
+  return [first, fallback("free-pool", "openrouter/free"), fallback("glm", "z-ai/glm-5.3:free")];
+}
+
 export function generationModeFor(identity: RequestIdentity, requested: GenerationMode, templateId?: string, choice?: GenerationModel) {
   const manual = Boolean(choice && choice !== "auto" && choice !== "basic");
   if (requested === "deterministic" || choice === "basic" || (requested === "auto" && !manual && (!identity.userId || templateId))) return "deterministic";

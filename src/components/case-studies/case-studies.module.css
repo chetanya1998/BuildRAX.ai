@@ -94,7 +94,7 @@
 .featureContext > div { margin-top: 13px; }
 .featureActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .featureContext button { background: var(--surface); border: 1px solid var(--border-strong); color: var(--text); }
-.featureContext button:not(:disabled):hover { background: var(--surface-subtle); }
+.featureContext button:not(:disabled):is(:hover, :focus-visible) { background: var(--surface-subtle); color: var(--text); }
 .handoffs { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
 .handoffs li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; align-items: start; }
 .handoffNumber { display: grid; place-items: center; height: 20px; border-radius: 5px; background: var(--surface-subtle); font-size: 12px; font-weight: 700; }

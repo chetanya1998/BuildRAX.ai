@@ -3,7 +3,7 @@
 .button { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 16px; border-radius: 999px; border: 1px solid transparent; cursor: pointer; font-weight: 650; font-size: 14px; transition: background .18s ease, border-color .18s ease, transform .18s ease; white-space: nowrap; }
 .button:hover { transform: translateY(-1px); }
 .primary { background: var(--surface-inverse); color: var(--text-inverse); }
-.primary:hover { background: var(--accent); color: #fff; }
+.primary:hover { background: var(--surface-inverse); color: var(--text-inverse); filter: brightness(.93); }
 .secondary { background: var(--surface); color: var(--text); border-color: var(--border); }
 .secondary:hover { border-color: var(--border-strong); }
 .tertiary { background: var(--surface-subtle); color: var(--text); }

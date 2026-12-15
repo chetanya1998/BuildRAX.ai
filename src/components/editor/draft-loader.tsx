@@ -11,7 +11,7 @@ import { persistPrivateDocumentImages, persistPrivatePresentationImages } from "
 import { architectureIRFromDiagram, canonicalSha256, createArchitectureSnapshot, presentationFromDiagram } from "@/lib/architecture-ir/snapshot";
 import styles from "./loader.module.css";
 
-export function DraftLoader({ draftId, migrate = false, startPreview = false, pendingReference }: { draftId: string; migrate?: boolean; startPreview?: boolean; pendingReference?: ProjectReference }) {
+export function DraftLoader({ draftId, migrate = false, startPreview = false, componentFirst, pendingReference }: { draftId: string; migrate?: boolean; startPreview?: boolean; componentFirst?: boolean; pendingReference?: ProjectReference }) {
   const [draft, setDraft] = useState<DraftRecord | null | undefined>(undefined);
   const [migrationMessage, setMigrationMessage] = useState("");
   const [migrationFailed, setMigrationFailed] = useState(false);
@@ -109,5 +109,5 @@ export function DraftLoader({ draftId, migrate = false, startPreview = false, pe
     {migrationFailed && <><button type="button" onClick={() => setMigrationAttempt((value) => value + 1)}>Retry saving</button><ButtonLink href={`/draft/${draftId}`}>Return to local draft</ButtonLink></>}
   </div>;
   if (draft === null) return <div className={styles.state}><strong>This local draft is not available.</strong><p>It may belong to another browser or have been cleared.</p><ButtonLink href="/start">Create a new architecture</ButtonLink></div>;
-  return <ArchitectureEditor initialDiagram={draft.diagram} initialIR={draft.architecture?.ir} initialTraceability={draft.architecture?.traceability} initialIrVersion={draft.architecture?.irVersion} initialDocument={draft.document} startPreview={startPreview} referenceViews={draft.referenceViews} pendingReference={pendingReference} />;
+  return <ArchitectureEditor componentFirst={componentFirst} initialDiagram={draft.diagram} initialIR={draft.architecture?.ir} initialTraceability={draft.architecture?.traceability} initialIrVersion={draft.architecture?.irVersion} initialDocument={draft.document} startPreview={startPreview} referenceViews={draft.referenceViews} pendingReference={pendingReference} />;
 }

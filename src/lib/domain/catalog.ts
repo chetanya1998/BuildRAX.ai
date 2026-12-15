@@ -21,6 +21,26 @@ export const categoryMeta: Record<Category, { label: string; color: string; soft
 };
 
 export const nodeCatalog: CatalogItem[] = [
+  {"semanticType": "redirect-resolver", "name": "Redirect resolver", "category": "compute", "shortCode": "RR", "description": "Resolve a short code and reject expired or disabled links.", "defaultProtocols": []},
+  {"semanticType": "alias-registry", "name": "Alias registry", "category": "data", "shortCode": "AR", "description": "Reserve a unique alias atomically and store its owner and expiry.", "defaultProtocols": []},
+  {"semanticType": "geo-index", "name": "Geospatial index", "category": "data", "shortCode": "GI", "description": "Find available people or places within a search radius.", "defaultProtocols": []},
+  {"semanticType": "dispatch-engine", "name": "Dispatch engine", "category": "compute", "shortCode": "DE", "description": "Reserve an available courier with a time-limited offer.", "defaultProtocols": []},
+  {"semanticType": "payment-orchestrator", "name": "Payment orchestrator", "category": "compute", "shortCode": "PO", "description": "Coordinate authorizations, capture and refunds using idempotency keys.", "defaultProtocols": []},
+  {"semanticType": "transactional-outbox", "name": "Transactional outbox", "category": "messaging", "shortCode": "TO", "description": "Publish committed state changes without losing events after a crash.", "defaultProtocols": []},
+  {"semanticType": "video-transcoder", "name": "Video transcoder", "category": "compute", "shortCode": "VT", "description": "Encode adaptive bitrate renditions and package media segments.", "defaultProtocols": []},
+  {"semanticType": "ad-insertion", "name": "Ad insertion", "category": "compute", "shortCode": "AI", "description": "Combine licensed content with eligible ad breaks.", "defaultProtocols": []},
+  {"semanticType": "device-pairing", "name": "Device pairing", "category": "security", "shortCode": "DP", "description": "Bind a single-use QR challenge to a device session.", "defaultProtocols": []},
+  {"semanticType": "auction-engine", "name": "Auction engine", "category": "compute", "shortCode": "AE", "description": "Rank eligible bids before an absolute auction deadline.", "defaultProtocols": []},
+  {"semanticType": "demand-adapter", "name": "Demand adapter", "category": "compute", "shortCode": "DA", "description": "Translate partner requests and limit parallel bids.", "defaultProtocols": []},
+  {"semanticType": "fraud-filter", "name": "Invalid traffic filter", "category": "security", "shortCode": "FF", "description": "Screen requests and events for invalid traffic.", "defaultProtocols": []},
+  {"semanticType": "reconciliation-ledger", "name": "Reconciliation ledger", "category": "data", "shortCode": "RL", "description": "Match billable events to payouts and record adjustments.", "defaultProtocols": []},
+  {"semanticType": "code-indexer", "name": "Code indexer", "category": "compute", "shortCode": "CI", "description": "Parse changed source files and resolve language-specific symbols.", "defaultProtocols": []},
+  {"semanticType": "architecture-ir", "name": "Architecture registry", "category": "data", "shortCode": "AI", "description": "Store versioned service contracts, dependencies and source evidence.", "defaultProtocols": []},
+  {"semanticType": "isolated-runner", "name": "Isolated runner", "category": "compute", "shortCode": "IR", "description": "Run untrusted builds in short-lived workspaces with restricted access.", "defaultProtocols": []},
+  {"semanticType": "approval-gate", "name": "Approval gate", "category": "security", "shortCode": "AG", "description": "Require reviewer approval for a specific artifact digest.", "defaultProtocols": []},
+  {"semanticType": "rate-limiter", "name": "Rate limiter", "category": "networking", "shortCode": "RL", "description": "Apply request budgets per identity and endpoint.", "defaultProtocols": []},
+  {"semanticType": "stream-processor", "name": "Stream processor", "category": "compute", "shortCode": "SP", "description": "Deduplicate events and aggregate them over time windows.", "defaultProtocols": []},
+
   { semanticType: "user", name: "User", category: "client", shortCode: "US", description: "A person or actor using the system.", defaultProtocols: [] },
   { semanticType: "browser", name: "Web Browser", category: "client", shortCode: "WB", description: "Browser-based client application.", defaultProtocols: ["HTTPS"] },
   { semanticType: "mobile-app", name: "Mobile App", category: "client", shortCode: "MA", description: "Native or cross-platform mobile client.", defaultProtocols: ["HTTPS", "WebSocket"] },

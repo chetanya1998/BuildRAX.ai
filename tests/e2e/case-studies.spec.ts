@@ -17,7 +17,7 @@ test("opens the case study library from landing and launches the full Uber archi
   await page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Uber", exact: true }) }).getByRole("link").click();
   await expect(page.getByRole("heading", { name: "Uber architecture" })).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Design trade-off and sources" }).getByRole("link", { name: "Uber Engineering · Fulfillment platform" })).toBeVisible();
-  await page.getByRole("button", { name: "Edit a copy", exact: true }).click();
+  await page.getByRole("button", { name: "Open architecture", exact: true }).click();
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await expect(page.getByLabel("Diagram title")).toHaveValue("Uber reference architecture", { timeout: 15_000 });
   await expect(page.locator(".react-flow__node-semantic")).toHaveCount(12);
@@ -96,18 +96,20 @@ test("launches the Notion walkthrough, lets the panel float, and offers an order
   await expect(page.locator(`.react-flow__edge-path[style*="${maskId}"]`)).toHaveCount(1);
   await preview.getByRole("button", { name: "Return to canvas" }).click();
   const title = page.getByLabel("Diagram title");
-  await title.fill("My Notion design");
-  await title.press("Tab");
-  await expect(page.getByLabel("Browser recovery status")).toContainText("Saved locally");
+  await expect(title).toHaveAttribute("readonly", "");
+  await expect(page.getByLabel("Browser recovery status")).toContainText("Read only");
   await page.reload();
-  await expect(title).toHaveValue("My Notion design");
+  await expect(title).toHaveValue("Notion reference architecture");
 });
 
 test("shows the documented SQLite component in Notion’s focused architecture", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/case-studies/notion");
   const feature = page.getByRole("article", { name: "Work offline and reconnect" });
-  await feature.getByRole("button", { name: "Open feature components" }).click();
+  const open = feature.getByRole("button", { name: "Open feature components" });
+  await open.hover();
+  await expect(open).toHaveCSS("color", "rgb(25, 30, 28)");
+  await open.click();
   await expect(page.getByLabel("Diagram title")).toHaveValue("Notion · Work offline and reconnect · Component design");
   const sqlite = page.locator(".react-flow__node-semantic").filter({ has: page.getByText("Offline pages and record store", { exact: true }) });
   await expect(sqlite.getByText("Documented", { exact: true })).toBeVisible();

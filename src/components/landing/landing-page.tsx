@@ -62,7 +62,7 @@ export function LandingPage({ authenticated, template, pricing, models }: { auth
         <MarginNote>Compose</MarginNote>
         <div className={styles.heroCopy}>
           <h1><span><span>Design the system.</span></span>{" "}<span><span>Then build it.</span></span></h1>
-          <p>Turn a prompt into an editable architecture your coding agent can build from.</p>
+          <p>Describe your system. Explore the architecture, inspect each component, and hand it off to your coding agent.</p>
         </div>
         <StartExperience key={template} initialTemplate={template} authenticated={authenticated} models={models} />
         {authenticated && <AccountUsageSummary />}
@@ -105,7 +105,7 @@ export function LandingPage({ authenticated, template, pricing, models }: { auth
       <section className={styles.templateSection} id="templates" aria-labelledby="templates-title">
         <div className={styles.templateIntro}>
           <h2 id="templates-title">Start with a system you recognize.</h2>
-          <p>Preview common architectures and open an editable copy when you find one that fits.</p>
+          <p>Preview common architectures and open a walkthrough when you find one that fits.</p>
           <a className={styles.textLink} href="/templates">View all templates <ArrowRight size={16} aria-hidden="true" /></a>
         </div>
         <div className={styles.templateList}>

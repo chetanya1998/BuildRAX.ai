@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { generationCandidates, generationModeFor } from "./policy";
+import { generationCandidates, generationModeFor, localFreeCandidates } from "./policy";
 
 const guest = { kind: "guest", subjectKey: "guest", userId: null, workspaceId: null } as const;
 const user = { kind: "user", subjectKey: "account", userId: "account", workspaceId: null } as const;
@@ -39,6 +39,20 @@ describe("generation release policy", () => {
     expect(generationModeFor(guest, "auto")).toBe("deterministic");
     vi.stubEnv("AI_PROVIDER_ENABLED", "false");
     expect(() => generationModeFor(user, "provider")).toThrow("temporarily unavailable");
+  });
+
+  it("keeps local Auto on free routes and respects manual model selection", () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "fixture-router");
+    vi.stubEnv("ANTHROPIC_API_KEY", "fixture-claude");
+    vi.stubEnv("AI_AUTO_ALLOW_CLAUDE", "true");
+    const routes = localFreeCandidates("auto");
+    expect(routes.map(r => r.choice)).toEqual(["nemotron", "free-pool", "glm"]);
+    expect(routes[2].config).toMatchObject({id:"openrouter", model:"z-ai/glm-5.3:free", freeFormat:"json_schema"});
+    expect(routes[1].config).toMatchObject({id:"openrouter", model:"openrouter/free", freeFormat:"json_schema"});
+    expect(localFreeCandidates("gemma-fast")).toEqual(generationCandidates("gemma-fast"));
+    expect(localFreeCandidates("claude")).toEqual([]);
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    expect(localFreeCandidates("auto")).toEqual([]);
   });
 
   it("offers Claude independently and keeps Auto free until paid routing is enabled", () => {

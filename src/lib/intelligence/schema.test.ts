@@ -30,13 +30,13 @@ describe("Evidence IR and Requirement IR", () => {
   });
 
   it("extracts a maximum-length description into bounded, referenced requirements", () => {
-    const prompt = `Build a service. ${"Accept authenticated requests and retain audit evidence. ".repeat(80)}`.slice(0, 3000).padEnd(3000, "x");
+    const prompt = `Build a service. ${"Accept authenticated requests and retain audit evidence. ".repeat(240)}`.slice(0, 12000).padEnd(12000, "x");
     const bundle = buildInputTraceability({ prompt });
     const descriptionRequirements = bundle.requirements.items.filter((item) => item.origin === "user-provided");
     const evidenceIds = new Set(bundle.evidence.items.map((item) => item.id));
 
     expect(descriptionRequirements.length).toBeGreaterThan(1);
-    expect(descriptionRequirements.length).toBeLessThanOrEqual(30);
+    expect(descriptionRequirements.length).toBeLessThanOrEqual(100);
     expect(descriptionRequirements.every((item) => item.statement.length <= 240)).toBe(true);
     expect(descriptionRequirements.every((item) => item.evidenceRefs.every((reference) => evidenceIds.has(reference)))).toBe(true);
   });

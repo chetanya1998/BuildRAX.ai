@@ -15,7 +15,7 @@ test("a 3,000-character description and structured context create a recoverable 
   await page.getByLabel("Data sensitivity").selectOption("internal");
   await generateAndOpen(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
-  await expect(page.getByLabel("Browser recovery status")).toHaveText("Saved locally");
+  await expect(page.getByLabel("Browser recovery status")).toHaveText("Read only");
 
   const draftId = new URL(page.url()).pathname.split("/").at(-1)!;
   const stored = await page.evaluate(async (id) => new Promise<{
@@ -75,6 +75,8 @@ test("a stage-specific generation error preserves every entered field", async ({
   await page.getByRole("button", { name: /generate architecture/i }).click();
 
   await expect(page.getByRole("status")).toContainText("Data sensitivity: This sensitivity is not supported.");
+  await page.getByRole("link", { name: "Edit prompt" }).click();
+  await page.getByText("Add constraints", { exact: false }).click();
   await expect(page.getByLabel("Architecture prompt")).toHaveValue(description);
   await expect(page.getByLabel("Product type")).toHaveValue("Order service");
   await expect(page.getByLabel("Preferred stack")).toHaveValue("TypeScript, PostgreSQL");

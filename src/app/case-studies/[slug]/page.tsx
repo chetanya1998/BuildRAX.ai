@@ -43,7 +43,7 @@ export default async function CaseStudyPage({ params }: Props) {
           <p>{study.summary}</p>
         </div>
         <div className={styles.detailActions}>
-          <TemplateLaunchButton template={overview} document={document} label="Edit a copy" />
+          <TemplateLaunchButton template={overview} document={document} label="Open architecture" />
           <TemplateLaunchButton template={overview} document={document} label="Play walkthrough" preview variant="secondary" />
           <CloneReferenceButton referenceId={overview.id} />
         </div>

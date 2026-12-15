@@ -24,7 +24,7 @@ export function CloneReferenceButton({ referenceId }: { referenceId: string }) {
       {!results ? <p role="status">Loading projects…</p> : <div>
         {results.projects.length > 0 && <><span>Workspace projects</span>{results.projects.map(({ id, name }) => <Link key={id} href={`/projects/${id}/canvas${query}`}>{name}</Link>)}</>}
         {results.drafts.length > 0 && <><span>Browser drafts</span>{results.drafts.map(({ id, name }) => <Link key={id} href={`/draft/${id}${query}`}>{name}</Link>)}</>}
-        {!results.projects.length && !results.drafts.length && <p>Open an editable copy first, or sign in to choose a saved project.</p>}
+        {!results.projects.length && !results.drafts.length && <p>Start a blank canvas or sign in to choose a saved project.</p>}
         {results.guest && <ButtonLink href="/sign-in" variant="tertiary">Sign in</ButtonLink>}
       </div>}
     </div>}

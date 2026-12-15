@@ -14,6 +14,16 @@ export const connectionCategoryTargets: Record<ArchitectureNode["category"], Arc
 function supportsTypedDelivery(source: ArchitectureNode, target: ArchitectureNode, type?: Connector["type"]) {
   const from = source.category;
   const to = target.category;
+  if (["observability", "metrics-collector", "trace-collector", "log-aggregator"].includes(target.semanticType)
+      && ["async-message","event-stream","http-rest","grpc"].includes(type ?? "")) return true;
+  // Proxy calls, push delivery, change streams and key management have
+  // different directions from a typical request to an application service.
+  if (from === "compute" && to === "networking" && ["grpc","async-message","event-stream","pub-sub","websocket","tool-call"].includes(type ?? "")) return true;
+  if (["networking","messaging","compute"].includes(from) && to === "client" &&
+      ["http-rest","grpc","async-message","event-stream","pub-sub","object-transfer"].includes(type ?? "")) return true;
+  if (from === "data" && to === "security" && ["secrets-manager","key-management","policy-engine","identity-provider"].includes(target.semanticType)) return true;
+  if (((from === "data" && to === "messaging") || (from === "messaging" && to === "data")) &&
+      ["pub-sub","event-stream","async-message"].includes(type ?? "")) return true;
   switch (type) {
     case "http-rest":
       return (from === "compute" && (to === "client" || to === "networking"))

@@ -2,7 +2,7 @@ import type { ArchitectureNode, Connector, Diagram } from "./schema";
 import type { StudyFeature } from "@/lib/case-studies/model";
 
 type Arc = { from: ArchitectureNode; to: ArchitectureNode; connector: Connector; reverse: boolean };
-export type FlowPreviewStep = { to: ArchitectureNode; arc?: Arc; revisit?: boolean; purpose?: string; sample?: { explanation: string; input: string; output: string } };
+export type FlowPreviewStep = { workflowEdge?: string; to: ArchitectureNode; arc?: Arc; revisit?: boolean; purpose?: string; sample?: { explanation: string; input: string; output: string } };
 
 const exchange: Record<Connector["type"], {
   explain: (from: string, to: string) => string;
@@ -83,6 +83,9 @@ export function describeExchange({ arc, to, purpose, sample }: FlowPreviewStep) 
   const { label, type, protocol } = arc.connector;
   // The label describes the drawn direction, so it may be misleading on a reverse pass.
   const caption = !arc.reverse && label !== type && label !== protocol ? label : "";
+  if (!arc.reverse && caption && to.responsibilities.length && to.description && !to.description.includes("Source:")) {
+    return { explanation: explain(arc.from.name, to.name), purpose: purpose ?? caption, input: caption, output: to.description };
+  }
   return { explanation: explain(arc.from.name, to.name), purpose: purpose ?? caption, input, output };
 }
 

@@ -1,6 +1,7 @@
 import { Send, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import type { UsageState } from "@/components/ui/account-usage";
+import { ArchitectureActivity } from "@/components/ui/architecture-activity";
 import styles from "./editor.module.css";
 
 export type ChatTurn = { prompt: string; reply?: string; failed?: boolean };
@@ -30,7 +31,9 @@ export function CanvasAI({ turns, command, onCommand, onSubmit, onClose, busy, b
       {!turns.length && <div className={styles.chatEmpty}><Sparkles size={21} aria-hidden="true" /><p>Ask why a component is here, or describe what you’d like to change.</p></div>}
       {turns.map(({ prompt, reply, failed }, index) => <div className={styles.chatTurn} key={index}>
         <p data-speaker="user"><span className="sr-only">You </span>{prompt}</p>
-        <p data-speaker="assistant" data-failed={failed}>{reply ?? "Preparing a response…"}</p>
+        {reply !== undefined ? <p data-speaker="assistant" data-failed={failed}>{reply}</p> : busy && <div className={styles.chatActivity}>
+          <ArchitectureActivity kind="proposal" message="Preparing a canvas change…" />
+        </div>}
       </div>)}
     </div>
     <form className={styles.chatComposer} onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>

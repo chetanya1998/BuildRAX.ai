@@ -1,0 +1,10 @@
+.guides {position:absolute; inset:0; z-index:4; pointer-events:none; overflow:hidden}
+.guide {position:absolute; display:flex; align-items:center; gap:2px; color:#176e60; flex-direction:row-reverse}
+.guide:last-child {color:#995022; flex-direction:row}
+.guide svg {stroke:white;stroke-width:1.5;transform:rotate(180deg)}
+.guide:last-child svg {transform:none}
+.guide b {background:#176e60;color:white;white-space:nowrap;padding:4px 7px;border-radius:7px 7px 2px 7px;font-size:11px;line-height:15px;box-shadow:0 2px 6px #0002}
+.guide:last-child b {background:#995022;border-radius:2px 7px 7px}
+.guide[data-compact=true] b {display:none}
+@media(prefers-reduced-motion:no-preference){.guide svg {animation:arrive .32s ease-out}}
+@keyframes arrive {from{scale:1.4;opacity:.4}}

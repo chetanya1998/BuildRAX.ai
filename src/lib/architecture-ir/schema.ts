@@ -43,6 +43,14 @@ export const architectureIRFlowSchema = z.object({
   }).strict(),
 }).strict();
 
+export const workflowSchema = z.object({
+  name: irText(120),
+  flowIds: z.array(z.string().min(1).max(120)).min(1).max(31).optional(),
+  path: z.array(z.string().min(1).max(120)).min(2).max(32),
+  outcome: irText(320),
+  onFailure: irText(320),
+}).strict();
+
 export const architectureIRSchema = z.object({
   schemaVersion: z.literal(ARCHITECTURE_IR_VERSION),
   intent: z.object({
@@ -52,7 +60,7 @@ export const architectureIRSchema = z.object({
     trafficProfile: z.enum(["prototype", "small", "medium", "large", "unknown"]),
   }).strict(),
   requirements: z.object({
-    functional: z.array(irText(240)).min(1).max(30),
+    functional: z.array(irText(240)).min(1).max(100),
     nonFunctional: z.array(irText(240)).max(30).default([]),
   }).strict(),
   constraints: z.object({
@@ -78,6 +86,11 @@ export const architectureIRSchema = z.object({
     rationale: irText(600),
     status: z.enum(["proposed", "accepted", "rejected"]).default("proposed"),
   }).strict()).max(30).default([]),
+  componentDesign: z.object({
+    workflows: z.array(workflowSchema).min(1).max(20).optional(),
+    components: z.array(architectureIRComponentSchema.extend({ groupId: z.string().min(1).max(120) })).min(1).max(100),
+    flows: z.array(architectureIRFlowSchema).min(1).max(200),
+  }).strict().optional(),
   scenarios: scenariosSchema.optional(),
   provenance: z.object({
     strategy: z.enum(["deterministic-template", "ai-proposal", "manual-edit", "legacy-migration", "restore"]),
@@ -119,3 +132,17 @@ export function migrateArchitectureIR(input: unknown): ArchitectureIR {
 export type ArchitectureIR = z.infer<typeof architectureIRSchema>;
 export type ArchitectureIRComponent = z.infer<typeof architectureIRComponentSchema>;
 export type ArchitectureIRFlow = z.infer<typeof architectureIRFlowSchema>;
+
+// Strip parent metadata only for the component canvas. Keep it in the signed IR.
+export function componentViewIR(ir: ArchitectureIR): ArchitectureIR {
+  if (!ir.componentDesign) return ir;
+  const { componentDesign, ...base } = ir;
+  return {
+    ...base,
+    components: componentDesign.components.map(({groupId, ...part}) => ({
+      ...part, responsibilities: [...part.responsibilities, "Part of " + ir.components.find(c=>c.id === groupId)?.name].slice(0,12),
+    })),
+    flows: componentDesign.flows,
+    assumptions: ir.assumptions.map(a => ({...a, affectedComponents: componentDesign.components.filter(c => a.affectedComponents.includes(c.groupId)).map(c=>c.id)})),
+  };
+}

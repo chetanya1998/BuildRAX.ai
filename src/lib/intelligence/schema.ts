@@ -15,8 +15,8 @@ const inputLocationSchema = z.object({
   type: z.literal("input"),
   sourceId: sourceIdSchema,
   field: z.enum(["prompt", "productType", "preferredStack", "cloudProvider", "scale", "tenancy", "dataSensitivity", "templateId"]),
-  start: z.number().int().min(0).max(3_000).optional(),
-  end: z.number().int().min(1).max(3_000).optional(),
+  start: z.number().int().min(0).max(12_000).optional(),
+  end: z.number().int().min(1).max(12_000).optional(),
 }).strict().superRefine((location, ctx) => {
   if ((location.start === undefined) !== (location.end === undefined)) {
     ctx.addIssue({ code: "custom", message: "Input offsets must provide both start and end." });

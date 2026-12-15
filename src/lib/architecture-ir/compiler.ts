@@ -1,3 +1,4 @@
+import { workloadFor } from "./workloads";
 import { catalogByType } from "@/lib/domain/catalog";
 import { createConnector, createDiagram, createNode } from "@/lib/domain/factory";
 import { diagramSchema, generationRequestSchema, type Diagram, type GenerationRequest } from "@/lib/domain/schema";
@@ -61,9 +62,10 @@ function explicitNonFunctionalRequirements(request: GenerationRequest) {
 export function buildArchitectureIR(input: GenerationRequest): ArchitectureIR {
   const request = generationRequestSchema.parse(input);
   const templateId = selectArchitectureTemplate(request);
-  const template = getTemplate(templateId)!;
-  const archetype = archetypes[templateId] ?? "general";
-  const title = (request.productType || request.prompt.split(/[.!?\n]/)[0] || template.name).slice(0, 160);
+  const workload = workloadFor(request);
+  const template = workload ?? getTemplate(templateId)!;
+  const archetype = workload ? "general" : archetypes[templateId] ?? "general";
+  const title = (request.productType || workload?.name || request.prompt.split(/[.!?\n]/)[0] || template.name).slice(0, 160);
   const sensitive = request.dataSensitivity ?? inferredSensitivity(request.prompt);
   const promptDeclaresMultiTenant = /multi[- ]tenant/i.test(request.prompt);
   const promptDeclaresSingleTenant = /single[- ]tenant/i.test(request.prompt);
@@ -77,13 +79,13 @@ export function buildArchitectureIR(input: GenerationRequest): ArchitectureIR {
         : explicitTemplateIsMultiTenant;
   const allIds = template.diagram.nodes.map((node) => node.id);
   const assumptions: ArchitectureIR["assumptions"] = template.diagram.assumptions.map((item) => ({ id: item.id, type: item.type, text: item.text, confidence: item.confidence, affectedComponents: item.affectedObjects }));
-  if (!request.scale) assumptions.push({ id: "scale-unknown", type: "scale", text: "Traffic and storage scale were not specified.", confidence: 1, affectedComponents: allIds });
+  if (!request.scale && !/\d[\d,.]*\s*(?:million|billion|concurrent|daily|users|requests)/i.test(request.prompt)) assumptions.push({ id: "scale-unknown", type: "scale", text: "Traffic and storage scale were not specified.", confidence: 1, affectedComponents: allIds });
   if (!request.tenancy && !promptDeclaresMultiTenant && !promptDeclaresSingleTenant && !explicitTemplateIsMultiTenant) assumptions.push({ id: "tenancy-unknown", type: "tenancy", text: "The tenancy model was not specified.", confidence: 1, affectedComponents: allIds });
   if (!request.dataSensitivity && sensitive === "unspecified") assumptions.push({ id: "sensitivity-unknown", type: "data-sensitivity", text: "Data sensitivity was not specified.", confidence: 1, affectedComponents: allIds });
 
   const ir: ArchitectureIR = {
     schemaVersion: ARCHITECTURE_IR_VERSION,
-    intent: { title, summary: boundedSummary(request.prompt), archetype, trafficProfile: trafficProfile(request.scale) },
+    intent: { title, summary: workload?.summary ?? boundedSummary(request.prompt), archetype, trafficProfile: trafficProfile(request.scale || request.prompt) },
     requirements: {
       functional: functionalRequirementsFromDescription(request.prompt),
       nonFunctional: explicitNonFunctionalRequirements(request),
@@ -120,8 +122,8 @@ export function buildArchitectureIR(input: GenerationRequest): ArchitectureIR {
       resilience: { retryPolicy: flow.retryPolicy, latencyTarget: flow.latency },
     })),
     assumptions,
-    decisions: [{ id: "starting-pattern", title: `Use ${template.name} as the starting pattern`, rationale: "The request matched a trusted, version-controlled architecture archetype. All components remain editable.", status: "proposed" }],
-    provenance: { strategy: "deterministic-template", templateId, compilerVersion: ARCHITECTURE_COMPILER_VERSION, catalogVersion: SEMANTIC_CATALOG_VERSION },
+    decisions: workload ? workload.tradeoffs.map(([title, rationale], index) => ({ id: "choice-" + index, title: "Planning example · " + title, rationale, status: "proposed" })) : [{ id: "starting-pattern", title: `Use ${template.name} as the starting pattern`, rationale: "The request matched a trusted, version-controlled architecture archetype. The component view explains the internal steps.", status: "proposed" }],
+    provenance: { strategy: "deterministic-template", templateId: workload ? undefined : templateId, compilerVersion: ARCHITECTURE_COMPILER_VERSION, catalogVersion: SEMANTIC_CATALOG_VERSION },
   };
 
   // The first-value contract requires at least six connected components. Some

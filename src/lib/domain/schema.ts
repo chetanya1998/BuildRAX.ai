@@ -7,7 +7,7 @@ const safeText = (max: number) =>
   z.string().trim().max(max).refine((value) => !/[<>]/.test(value), "HTML-like markup is not allowed");
 
 const rawArchitectureDescription = z.string()
-  .max(3000)
+  .max(12_000)
   .refine((value) => value.trim().length >= 12, "Describe the system in at least 12 characters.")
   .refine((value) => !/[<>]/.test(value), "HTML-like markup is not allowed");
 

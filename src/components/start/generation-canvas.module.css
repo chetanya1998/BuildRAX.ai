@@ -1,0 +1,55 @@
+.workspace {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 100dvh;
+  color: var(--text);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px clamp(14px, 3vw, 44px);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.toolbarActions { display: flex; align-items: center; gap: 6px; }
+.toolbarActions a { padding-inline: 9px; white-space: nowrap; }
+
+.canvas {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: clamp(22px, 5vw, 64px) clamp(12px, 4vw, 56px);
+}
+
+.panel { width: min(100%, 1060px); min-width: 0; }
+.panel h1 {
+  margin: 0 0 14px;
+  font-family: "Space Grotesk Variable", var(--font);
+  font-size: clamp(25px, 3vw, 36px);
+  line-height: 1.1;
+  letter-spacing: -.045em;
+}
+
+.feedback {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+.feedback[data-error="true"] > svg { color: var(--danger); }
+.feedback svg { flex: none; }
+.feedback p { margin: 0; }
+.actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+
+@media (max-width: 560px) {
+  .canvas { align-content: start; }
+}

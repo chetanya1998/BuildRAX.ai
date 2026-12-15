@@ -1,8 +1,7 @@
 // @vitest-environment node
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildArchitectureIR } from "@/lib/architecture-ir/compiler";
-import { architectureIRProposalSchema } from "@/lib/architecture-ir/schema";
+import { briefs } from "../../../tests/workload-prompts";
 import { createDiagram } from "@/lib/domain/factory";
 import { AIContentBlockedError } from "./errors";
 import { generateArchitecture } from "./generation";
@@ -13,11 +12,14 @@ const config = { id: "openrouter", model: "openai/gpt-5.4-mini", apiKey: "fixtur
 const safe = () => Response.json({ choices: [{ finish_reason: "stop", message: { content: "safe" } }] });
 
 function architectureProposal() {
-  const ir = architectureIRProposalSchema.strip().parse(buildArchitectureIR(request));
+  const names = ["Screen", "Router", "Orders", "Stock", "Payments", "Delivery", "Receipt"];
+  const parts = names.map((name,i) => ({id: "p"+i, name, type:"backend-service", technology:"Go", task:"Handle "+name}));
   return {
-    ...ir,
-    components: ir.components.map((node) => ({ ...node, technology: node.technology ?? null, provider: node.provider ?? null, layoutHint: node.layoutHint ?? null })),
-    flows: ir.flows.map((flow) => ({ ...flow, protocol: flow.protocol ?? null })),
+    title:"Orders", summary:"From screen to delivery",
+    systems: parts.slice(0,6).map((part,i)=>({name:part.name,parts:i===5 ? [part,parts[6]] : [part]})),
+    links: parts.slice(1).map((part,i)=>({from:parts[i].id,to:part.id,type:"http-rest",payload:"Order"})),
+    workflows: [{name:"Order",start:"p0",steps:[{to:"p1",type:"http-rest",payload:"Order"}],outcome:"Receipt",onFailure:"Release stock"}],
+    decisions: [{title:"Availability",rationale:"Retry once"}],
   };
 }
 
@@ -61,8 +63,39 @@ describe("OpenRouter architecture provider", () => {
     });
   });
 
+  it.each(briefs.map((prompt,i)=>({prompt,index:i+1})))("sends complete brief $index without a server-proposed topology", async ({prompt}) => {
+    const api = vi.fn<typeof fetch>().mockResolvedValueOnce(safe())
+      .mockResolvedValueOnce(modelResponse(architectureProposal())).mockResolvedValueOnce(safe());
+    vi.stubGlobal("fetch", api);
+    const result = await generateArchitecture({prompt}, {provider:new ResponsesArchitectureProvider(config)});
+    const payload = JSON.parse(api.mock.calls[1][1]?.body as string);
+    expect(JSON.parse(payload.input[1].content)).toEqual({request:{prompt}});
+    expect(result.ir.components.map(c=>c.name)).toEqual(architectureProposal().systems.map(s=>s.name));
+    expect(result.ir.componentDesign?.flows.map(f=>[f.source,f.target])).toEqual(architectureProposal().links.map(l=>[l.from,l.to]));
+  });
+
+  it("asks the model to reconnect an isolated part without replacing the architecture", async () => {
+    const proposal = architectureProposal();
+    const api = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(safe())
+      .mockResolvedValueOnce(modelResponse({...proposal, links:proposal.links.slice(0,-1)}))
+      .mockResolvedValueOnce(safe())
+      .mockResolvedValueOnce(modelResponse({links:proposal.links.slice(-1), workflows:proposal.workflows}))
+      .mockResolvedValueOnce(safe());
+    vi.stubGlobal("fetch", api);
+    const result = await generateArchitecture(request, {provider:new ResponsesArchitectureProvider(config)});
+    expect(result.repairCalls).toBe(1);
+    expect(result.ir.componentDesign?.components.map(p=>p.id)).toEqual(proposal.systems.flatMap(s=>s.parts.map(p=>p.id)));
+    expect(result.ir.componentDesign?.flows).toHaveLength(proposal.links.length);
+    const correction = JSON.parse(api.mock.calls[3][1]?.body as string);
+    expect(correction.input[1].content).toContain("Connect all parts to one architecture: p6");
+    expect(correction.text.format.name).toBe("buildrax_links");
+  });
+
   it.each([
     ["nvidia/nemotron-3.5-super-vl:free", "json_schema"],
+    ["openrouter/free", "json_schema"],
+    ["z-ai/glm-5.3:free", "json_schema"],
     ["google/gemma-4-31b-it:free", "json_object"],
   ] as const)("generates with %s and keeps all three calls on the free model", async (model, freeFormat) => {
     function chat(output: unknown) {

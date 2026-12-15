@@ -275,6 +275,13 @@
 .aiLauncher { bottom: 24px; }
 .aiLauncher { min-height: 42px; display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 0 15px; color: var(--text); font-size: 12px; font-weight: 750; cursor: pointer; }
 .aiLauncher:hover { border-color: var(--accent); color: var(--accent); }
+.canvasActivity { position: absolute; z-index: 8; top: 56px; left: 50%; width: min(335px, calc(100% - 24px)); transform: translateX(-50%); box-shadow: var(--shadow-sm); border-radius: 12px; pointer-events: none; }
+.chatActivity { display: none; min-width: 0; }
+@media (max-width: 700px) {
+  .canvasActivity { top: 58px; }
+  .canvasActivity[data-chat-open="true"] { display: none; }
+  .chatActivity { display: block; }
+}
 .aiBar { bottom: 76px; width: min(520px, calc(100% - 132px)); min-width: 360px; border-radius: 999px; display: flex; align-items: center; padding: 5px 5px 5px 14px; }
 .aiBar input { min-width: 0; flex: 1; height: 36px; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 12px; }
 .aiBar button { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; cursor: pointer; }
@@ -591,12 +598,42 @@
 .chatEmpty { color: var(--text-secondary); display: flex; gap: 9px; align-items: center; }
 .chatEmpty svg { flex: none; }
 .chatTurn { display: grid; gap: 6px; margin: 0; overflow-wrap: anywhere; }
-.chatTurn p { margin: 0; padding: 9px 11px; border-radius: 9px; font-size: 13px; white-space: pre-wrap; }
-.chatTurn p[data-speaker="user"] { justify-self: end; background: var(--accent-soft); }
-.chatTurn p[data-speaker="assistant"] { background: var(--surface-subtle); }
-.chatTurn p[data-failed="true"] { color: var(--danger); }
+.chatTurn > p { margin: 0; padding: 9px 11px; border-radius: 9px; font-size: 13px; white-space: pre-wrap; }
+.chatTurn > p[data-speaker="user"] { justify-self: end; background: var(--accent-soft); }
+.chatTurn > p[data-speaker="assistant"] { background: var(--surface-subtle); }
+.chatTurn > p[data-failed="true"] { color: var(--danger); }
 .chatComposer { display: grid; gap: 6px; padding: 11px 13px; border-top: 1px solid var(--border); }
 .chatComposer textarea { min-width: 0; max-height: 130px; resize: vertical; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 14px; }
 .chatComposer button { display: inline-flex; justify-self: end; align-items: center; gap: 5px; min-height: 34px; padding: 5px 10px; border: 0; border-radius: 7px; background: var(--action-fill); color: var(--action-text); font-weight: 650; cursor: pointer; }
 .chatComposer button:disabled { opacity: .52; cursor: default; }
 @media (max-width: 700px) { .canvasChat { z-index: 19; bottom: 58px; } .projectToggle { width: 29px; height: 30px; } }
+.featureFocus {margin-bottom:14px;display:grid;gap:9px}
+.principal {display:flex;gap:4px;align-items:center;color:#7056cb;font-size:11px}
+.principal b {background:#5d4baa;color:white;padding:3px 8px;border-radius:2px 7px 7px}
+.featureSelect {display:grid;gap:4px;color:var(--text-secondary);font-size:12px}
+.featureSelect select {min-width:0;width:100%;font:inherit;font-size:14px;font-weight:650;padding:9px;background:var(--surface);color:var(--text);border:1px solid var(--border-strong);border-radius:8px}
+.featureNow,.stepFocus>div {padding:10px 12px;border-left:3px solid var(--guide);background:color-mix(in srgb,var(--guide) 9%,var(--surface));border-radius:0 9px 9px 0;font-size:13px;line-height:1.45;overflow-wrap:anywhere;color:var(--text)}
+.featureNow {--guide:#8167df}
+.featureNow span {display:block;font-size:12px;color:var(--text-secondary)}
+.featureNow p,.stepFocus p {margin:4px 0 0;color:var(--text-secondary)}
+.featureNow button {background:var(--surface);border:1px solid var(--border);padding:5px 8px;border-radius:6px;font:inherit;color:var(--text);cursor:pointer}
+.featureRail {display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.featureRail button[aria-current=step] {color:white;background:#5d4baa}
+.stepFocus {display:grid;gap:7px;margin-bottom:12px}
+.stepFocus>div:first-child {--guide:#198571}
+.stepFocus>div:last-child {--guide:#c67132}
+@media(prefers-reduced-motion:no-preference){.principal svg {animation:guideIn .35s ease-out}.stepFocus>div{animation:explain .45s ease-out}.stepFocus>div:last-child{animation-delay:.25s}}
+@keyframes guideIn{from{transform:translate(10px,6px)}}
+@keyframes explain{from{background:color-mix(in srgb,var(--guide) 24%,var(--surface))}}
+.previewNode.sending .semanticNode {outline-color:#198571}
+.previewNode.receiving .semanticNode {outline-color:#c67132}
+.workspace[data-dock="preview"] .mapFrame {position:absolute;inset:0 var(--dock-width) 0 0;z-index:13}
+.workspace:has(.mapFrame) .canvas {visibility:hidden}
+@media(max-width:700px){.workspace[data-dock="preview"] .mapFrame {inset:0 0 var(--preview-sheet)}}
+.workspace[data-preview-floating=true] .mapFrame {inset:0}
+.plainStep {margin:9px 0;font-size:15px;line-height:1.5;font-weight:550}
+.featurePath {margin-top:10px}
+.featurePath summary {cursor:pointer;font-weight:650}
+.featurePath > b {display:block;margin-top:10px}
+.featurePath ol {padding-inline-start:18px}
+.featurePath li {margin-bottom:6px}

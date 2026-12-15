@@ -7,7 +7,7 @@ import { generationModeFor } from "@/lib/generation-jobs/policy";
 
 export async function POST(request: Request) {
   try {
-    const raw = await readJson(request, 16_000);
+    const raw = await readJson(request, 76_000);
     const parsed = createGenerationJobSchema.safeParse(raw);
     if (!parsed.success) return inputValidationError(parsed.error);
     const identity = await resolveRequestIdentity(request);

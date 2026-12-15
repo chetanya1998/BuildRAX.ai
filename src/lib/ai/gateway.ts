@@ -65,7 +65,8 @@ async function executeTask<Input, Output>(options: ExecutionOptions & {
   validateAIGatewayConfiguration();
   const input = options.inputSchema.parse(options.input);
   const requestId = z.string().uuid().parse(options.requestId ?? crypto.randomUUID());
-  const timeoutMs = Math.max(1_000, Math.min(options.timeoutMs ?? 25_000, 60_000));
+  const ceiling = process.env.NODE_ENV === "development" ? 90_000 : 60_000;
+  const timeoutMs = Math.max(1_000, Math.min(options.timeoutMs ?? 25_000, ceiling));
   const controller = new AbortController();
   const onAbort = () => controller.abort(options.signal?.reason);
   options.signal?.addEventListener("abort", onAbort, { once: true });

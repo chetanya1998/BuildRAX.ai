@@ -1,6 +1,8 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, GripHorizontal, Maximize, PanelRightClose, PanelRightOpen, Pause, Play, RotateCcw, X } from "lucide-react";
+import { actionTitle, FeatureMap, explainStep, featureGroups, featureNote } from "./feature-map";
+import { useHydrated } from "@/lib/ui/use-hydrated";
+import { MousePointer2, ChevronLeft, ChevronRight, GripHorizontal, Maximize, PanelRightClose, PanelRightOpen, Pause, Play, RotateCcw, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { caseStudies } from "@/lib/case-studies/catalog";
 import { buildCaseStudyTemplate } from "@/lib/case-studies/model";
@@ -12,7 +14,17 @@ import { canvasPatternWalks } from "@/lib/system-design/canvas-patterns";
 import { PlaybackSpeed } from "@/components/ui/playback-speed";
 import styles from "./editor.module.css";
 
+import { workflowWalks } from "@/lib/domain/workflow-walks";
+import type { ArchitectureIR } from "@/lib/architecture-ir/schema";
+
+type CursorState = {walk:string;edge?:string;index:number;playing:boolean};
 type Props = {
+  highLevelNodes?: Diagram["nodes"];
+  featureMode?:boolean;
+  initialWalk?:CursorState;
+  rememberWalk?:(value:CursorState)=>void;
+  workflowGraph?: ArchitectureIR["componentDesign"];
+  showComponents?: boolean;
   diagram: Diagram;
   summary?: string;
   templateId?: string;
@@ -27,25 +39,46 @@ type Props = {
   onClose: () => void;
 };
 
+function featureLabel(title:string) {
+  const plain=actionTitle(title);
+  return plain===title ? title : plain+" · "+title;
+}
+
 const stepTitle = (step: FlowPreviewStep) => step.arc
   ? step.arc.from.name + " → " + step.to.name
-  : "Start at " + step.to.name;
+  : (step.workflowEdge ? "Inside " : "Start at ") + step.to.name;
 
-export function FlowPreviewPanel({ diagram, summary, templateId, floating, wholeDiagram, onToggleDock, onToggleFraming, onStep, onClose, speed, onSpeed, onPlaying }: Props) {
+export function FlowPreviewPanel({ highLevelNodes, featureMode, initialWalk, rememberWalk, workflowGraph, showComponents, diagram, summary, templateId, floating, wholeDiagram, onToggleDock, onToggleFraming, onStep, onClose, speed, onSpeed, onPlaying }: Props) {
+  const hydrated = useHydrated();
   const [origin, caseId, originalFeature] = referenceOrigin(templateId).split("/");
   const componentView = referenceView(templateId) === "components";
-  const [featureId, setFeatureId] = useState(originalFeature ?? "");
-  const [authoredId, setAuthoredId] = useState(origin === "system-design" ? "0" : "");
+  const [featureId, setFeatureId] = useState(originalFeature ?? (featureMode && origin==="case-study" ? "0" : ""));
+  const [authoredId, setAuthoredId] = useState(initialWalk?.walk ?? (featureMode && origin==="case-study" ? "case-"+(originalFeature ?? "0") : featureMode && workflowGraph?.workflows ? "workflow-0" : origin === "system-design" ? "0" : ""));
   const [entry, setEntry] = useState("");
-  const [index, setIndex] = useState(-1);
-  const [playing, setPlaying] = useState(() => origin !== "system-design" && typeof window !== "undefined" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  const [playing, setPlaying] = useState(() => initialWalk?.playing ?? (!featureMode && origin !== "system-design" && typeof window !== "undefined" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches));
   const [position, setPosition] = useState<{ x: number; y: number }>();
   const panel = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number }>(null);
   const { nodes, connectors } = diagram;
   const entireTrace = useMemo(() => buildFlowPreview({ nodes, connectors }, entry || undefined), [nodes, connectors, entry]);
-  const patternWalks = useMemo(() => canvasPatternWalks({ nodes, connectors }, templateId), [nodes, connectors, templateId]);
+  const patternWalks = useMemo(() => {
+    if(featureMode && origin==="case-study"){
+      const study=caseStudies.find(c=>c.id===caseId);
+      if(study) return study.features.flatMap((item,i)=>{
+        if(originalFeature!==undefined && i!==Number(originalFeature)) return [];
+        const base=componentView ? buildCaseStudyTemplate(study,study.features[Number(originalFeature)]).diagram : {nodes,connectors};
+        const trace=buildFeatureFlowPreview(base,item);
+        const view=componentView ? expandComponentPreview({nodes,connectors},trace.steps) : trace;
+        return [{...view,complete:view.complete && trace.complete,id:"case-"+i,title:item[0],flow:{input:item[1],result:item[2]}}];
+      });
+    }
+    return workflowGraph?.workflows
+    ? workflowWalks({nodes, connectors}, workflowGraph, Boolean(showComponents))
+    : canvasPatternWalks({ nodes, connectors }, templateId);
+  }, [nodes, connectors, templateId, workflowGraph, showComponents,featureMode,origin,caseId,componentView,originalFeature]);
+  const model=useMemo(()=>featureGroups(patternWalks),[patternWalks]);
   const authored = patternWalks.find(({ id }) => id === authoredId);
   const { study, feature, featuredTrace } = useMemo(() => {
     const study = origin === "case-study" ? caseStudies.find(({ id }) => id === caseId) : undefined;
@@ -58,14 +91,28 @@ export function FlowPreviewPanel({ diagram, summary, templateId, floating, whole
     return { study, feature, featuredTrace: { ...expanded, complete: original.complete && expanded.complete } };
   }, [origin, caseId, originalFeature, featureId, componentView, nodes, connectors]);
   const { steps, covered } = authored ?? (featuredTrace?.steps.length ? featuredTrace : entireTrace);
+  const [index,setIndex] = useState(()=>{
+    if(!initialWalk) return featureMode ? 0 : -1;
+    const match = initialWalk.edge ? steps.findIndex(s=>(s.workflowEdge ?? s.arc?.connector.id)===initialWalk.edge) : -1;
+    return match>=0 ? match : Math.min(initialWalk.index,steps.length);
+  });
   const overview = index === -1;
   const finished = index >= steps.length;
   const step = steps[index];
   const movement = step ? describeExchange(step) : null;
   const connector = step?.arc?.connector;
+  const activeEdge = step?.workflowEdge ?? connector?.id;
+  const detail = activeEdge ? workflowGraph?.flows.find(f=>f.id===activeEdge) : undefined;
+  const matched = authored ?? (activeEdge ? patternWalks.find(w=>w.steps.some(s=>(s.workflowEdge ?? s.arc?.connector.id)===activeEdge)) : undefined);
+  const matchedIndex = matched===authored ? index : matched?.steps.findIndex(s=>(s.workflowEdge ?? s.arc?.connector.id)===activeEdge) ?? -1;
+  const fromPart = workflowGraph?.components.find(p=>p.id===detail?.source);
+  const toPart = workflowGraph?.components.find(p=>p.id===detail?.target);
+  const systems = [...new Set([fromPart?.groupId, toPart?.groupId])]
+    .map(id=>highLevelNodes?.find(n=>n.id===id)?.name).filter(Boolean);
   const next = steps[index + 1];
+  useEffect(()=>{rememberWalk?.({walk:authoredId,index,edge:activeEdge,playing});},[rememberWalk,authoredId,index,activeEdge,playing]);
   const purpose = movement?.purpose || (step && (componentEvidence(step.to)?.explanation ?? step.to.responsibilities[0]));
-  const introduction = movement?.explanation ?? (index === 0 ? feature?.[1] : undefined) ?? (next?.arc
+  const introduction = detail && !connector ? "Inside "+step?.to.name+", "+fromPart?.name+" sends "+detail.label+" to "+toPart?.name+"." : movement?.explanation ?? (index === 0 ? feature?.[1] : undefined) ?? (next?.arc
     ? "The walkthrough starts here. The next step shows where information goes first."
     : "This part has no connection to follow from here.");
   const nextHandoff = next?.arc
@@ -86,11 +133,11 @@ export function FlowPreviewPanel({ diagram, summary, templateId, floating, whole
   useEffect(() => {
     if (!playing || finished) return;
     const timer = window.setTimeout(() => {
-      if (authored?.complete && index + 1 === steps.length) captureProductEvent("pattern_preview_completed");
+      if (!workflowGraph && authored?.complete && index + 1 === steps.length) captureProductEvent("pattern_preview_completed");
       setIndex(index + 1);
     }, duration / speed);
     return () => window.clearTimeout(timer);
-  }, [playing, finished, index, step, duration, authored, steps.length, speed]);
+  }, [playing, finished, index, step, duration, authored, steps.length, speed, workflowGraph]);
   useEffect(() => {
     const pauseWhenHidden = () => { if (document.hidden) setPlaying(false); };
     document.addEventListener("visibilitychange", pauseWhenHidden);
@@ -108,7 +155,7 @@ export function FlowPreviewPanel({ diagram, summary, templateId, floating, whole
   const lastExchange = lastHandoff ? describeExchange(lastHandoff) : null;
 
   function seek(nextIndex: number) {
-    if (authored?.complete && !finished && nextIndex === steps.length) captureProductEvent("pattern_preview_completed");
+    if (!workflowGraph && authored?.complete && !finished && nextIndex === steps.length) captureProductEvent("pattern_preview_completed");
     setIndex(nextIndex);
     setPlaying(false);
   }
@@ -133,10 +180,25 @@ export function FlowPreviewPanel({ diagram, summary, templateId, floating, whole
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
-  return <aside ref={panel} className={styles.flowPreviewPanel} aria-label="Architecture flow preview" data-floating={floating}
+  const path=workflowGraph?.workflows?.find((_,i)=>matched?.id==="workflow-"+i)?.path;
+  const parts=path?.map(id=>workflowGraph?.components.find(p=>p.id===id));
+  const boundaries=parts?.map(p=>highLevelNodes?.find(n=>n.id===p?.groupId)).filter((n,i,a)=>n && n.id!==a[i-1]?.id);
+  const mapOpen=featureMode && !!authored;
+  const alsoUsedBy=model.users.get(step?.to.id ?? "")?.filter(w=>w.id!==matched?.id) ?? [];
+  const simpleStep = step && explainStep(step,detail?.label ?? connector?.label ?? "",fromPart?.name ?? step.arc?.from.name ?? step.to.name,toPart?.name ?? step.to.name);
+  function selectWalk(id:string,position:number) {
+    setFeatureId("");
+    setAuthoredId(id);
+    seek(position);
+  }
+  return <>
+    {mapOpen && <div className={styles.mapFrame}>
+      <FeatureMap model={model} selected={authored.id} index={index} components={!!showComponents || componentView} choose={selectWalk}/>
+    </div>}
+    <aside ref={panel} className={styles.flowPreviewPanel} aria-label="Architecture flow preview" data-floating={floating}
     style={position ? { "--floating-x": position.x + "px", "--floating-y": position.y + "px" } as CSSProperties : undefined}>
     <header className={styles.panelHead}>
-      <div><strong>Flow preview</strong><span>Architecture v{diagram.version}</span></div>
+      <div><strong>{featureMode ? "Feature viewer" : "Flow preview"}</strong><span>Architecture v{diagram.version}</span></div>
       <div className={styles.panelActions}>
         {floating && <button type="button" className={styles.previewDragHandle} aria-label="Move walkthrough panel" title="Drag to move or use arrow keys" onPointerDown={startDrag}
           onPointerMove={(event) => { if (drag.current) movePanel(event.clientX - drag.current.x, event.clientY - drag.current.y); }}
@@ -172,11 +234,41 @@ export function FlowPreviewPanel({ diagram, summary, templateId, floating, whole
       <div className={styles.previewViewActions}>
         <button type="button" onClick={onClose}>Return to canvas</button>
         <button type="button" onClick={() => seek(-1)} aria-pressed={overview}>System overview</button>
-        <button type="button" onClick={onToggleFraming} disabled={overview || finished} aria-pressed={wholeDiagram || overview || finished}><Maximize size={14} /> {wholeDiagram && !overview && !finished ? "Focus on step" : "Fit whole diagram"}</button>
+        {!mapOpen && <button type="button" onClick={onToggleFraming} disabled={overview || finished} aria-pressed={wholeDiagram || overview || finished}><Maximize size={14} /> {wholeDiagram && !overview && !finished ? "Focus on step" : "Fit whole diagram"}</button>}
       </div>
     </div>
 
     <div className={styles.flowPreviewBody} ref={body}>
+      <section className={styles.featureFocus} aria-label="Feature breakdown">
+        <div className={styles.principal} key={activeEdge ?? index}><MousePointer2 size={17} fill="currentColor"/><b>Principal Architect</b></div>
+        {patternWalks.length>0 && <label className={styles.featureSelect}>Feature
+          <select disabled={!hydrated} aria-label="Workflow" value={authoredId} onChange={e=>selectWalk(e.target.value,e.target.value?0:-1)}>
+            <option value="">Entire architecture</option>
+            {patternWalks.map(w=><option key={w.id} value={w.id}>{featureLabel(w.title)}</option>)}
+          </select>
+        </label>}
+        {step && <div className={styles.featureNow} aria-live="polite">
+          <strong>{matched ? featureLabel(matched.title) : feature?.[0] ?? (detail ? "Supporting connection" : step.to.name)}</strong>
+          {matched && <span>Step {matchedIndex+1} of {matched.steps.length}</span>}
+          {matched && <p>{featureNote(matched)}</p>}
+          {simpleStep && <div className={styles.plainStep}>{simpleStep}</div>}
+
+          {matched && !authored && <button onClick={()=>{setAuthoredId(matched.id);seek(matchedIndex);}}>Follow this feature</button>}
+          {matched && <div className={styles.featureRail} aria-label="Feature steps">{matched.steps.map((part,i)=>
+            <button type="button" key={i} aria-current={i===matchedIndex?"step":undefined}
+              aria-label={"Feature step "+(i+1)+" · "+part.to.name} title={part.to.name}
+              onClick={()=>{setAuthoredId(matched.id);seek(i);}}>{i+1}</button>)}</div>}
+          {!!systems.length && <p>HLD · {systems.join(" → ")}</p>}
+          {detail && <p>Components · {fromPart?.name} → {toPart?.name}</p>}
+          {parts && <details className={styles.featurePath} onToggle={e=>{if(e.currentTarget.open)setPlaying(false);}}>
+            <summary>How the whole feature works</summary>
+            <b>Big picture</b>
+            <p>{boundaries?.map(n=>n?.name).join(" → ")}</p>
+            <b>What each part does</b>
+            <ol>{parts.map((p,i)=><li key={i}><b>{p?.name}</b> · {p?.responsibilities[0] ?? p?.description}</li>)}</ol>
+          </details>}
+        </div>}
+      </section>
       {overview && <section className={styles.previewStep} aria-label="System overview">
         <h3>{authored?.title ?? feature?.[0] ?? diagram.title}</h3>
         <p className={styles.previewNarration}>{description}</p>
@@ -191,7 +283,7 @@ export function FlowPreviewPanel({ diagram, summary, templateId, floating, whole
           {study.features.map(([name], option) => <button key={name} type="button" onClick={() => chooseFeature(String(option), true)}><Play size={14} />{name}</button>)}
         </div>}
         {patternWalks.length > 0 && <div className={styles.previewFeatureLinks}>
-          <h4>Pattern walkthroughs</h4>
+          <h4>{workflowGraph ? "Workflows" : "Pattern walkthroughs"}</h4>
           {patternWalks.map((walk) => <button key={walk.id} type="button" onClick={() => { setAuthoredId(walk.id); setIndex(0); setPlaying(true); }}><Play size={14} />{walk.title}</button>)}
         </div>}
         <details className={styles.previewDetails} onToggle={(event) => { if (event.currentTarget.open) setPlaying(false); }}>
@@ -201,19 +293,19 @@ export function FlowPreviewPanel({ diagram, summary, templateId, floating, whole
       </section>}
 
       {step && <section className={styles.previewStep} aria-label="Current step">
-        {(authored || feature) && <p className={styles.previewFeatureName}>{authored?.title ?? feature?.[0]}</p>}
-        <div aria-live="polite" aria-atomic="true">
-          <h3>{stepTitle(step)}</h3>
-          <p className={styles.previewNarration}>{introduction}</p>
+        <div className={styles.stepFocus} key={activeEdge ?? index}>
+          <div><strong>Starts here · {step.arc?.from.name ?? step.to.name}</strong>
+            <p>{step.arc ? "This part passes the work along." : "This part handles the work internally."}</p></div>
+          <div><strong>{step.to.name}</strong>
+            {matched && <p>{alsoUsedBy.length ? "Also used by "+alsoUsedBy.map(w=>actionTitle(w.title)).join(", ")+".":"Only this feature uses it in the mapped paths."}</p>}
+          </div>
         </div>
-        <dl>
-          {purpose && <><dt>Why this step happens</dt><dd>{purpose}</dd></>}
-          {movement && <>
-            <dt>What moves</dt><dd>{movement.input}</dd>
-            <dt>What comes out</dt><dd>{movement.output}</dd>
-          </>}
-          {nextHandoff && <><dt>Up next</dt><dd>{nextHandoff}</dd></>}
-        </dl>
+        {next && <p className={styles.previewNarration}>Next, {next.to.name} takes over.</p>}
+        <details className={styles.previewDetails}><summary>How this step works</summary>
+          <p>{introduction}</p>
+          {purpose && <p>{purpose}</p>}
+          {movement && <p>{movement.input} {movement.output}</p>}
+        </details>
         {step.revisit && <p>This connection leads to a part already shown.</p>}
         {(connector || step.to.description) && <details key={index} className={styles.previewDetails} onToggle={(event) => {
           if (event.currentTarget.open) setPlaying(false);
@@ -226,7 +318,7 @@ export function FlowPreviewPanel({ diagram, summary, templateId, floating, whole
 
       {finished && <section className={styles.previewOutcome} aria-label="Walkthrough results" aria-live="polite">
         <h3>{authored || feature ? "What the user gets" : "Where the information ends up"}</h3>
-        {authored?.complete ? <p>{authored.flow.result}</p> : feature && featuredTrace?.complete ? <p>{feature[2]}</p>
+        {authored?.complete ? <><p>{authored.flow.result}</p>{"onFailure" in authored.flow && <p><strong>On failure</strong> · {String(authored.flow.onFailure)}</p>}</> : feature && featuredTrace?.complete ? <p>{feature[2]}</p>
           : results.length > 0 ? <ul>{results.map(({ node, outputs }) => <li key={node.id}>
             <strong>{node.name}</strong>
             {outputs.map((output) => <span key={output}>{output}</span>)}
@@ -241,10 +333,6 @@ export function FlowPreviewPanel({ diagram, summary, templateId, floating, whole
       {authored && !authored.complete && <p className={styles.previewDisclaimer}>The canvas has changed. Some steps from this pattern no longer match its connections.</p>}
       <p className={styles.previewDisclaimer}>This walkthrough follows the diagram. Results are examples of what the design could produce.</p>
       <div className={styles.previewNavigation}>
-        {patternWalks.length > 0 && <label className={styles.field}><span>Pattern walkthrough</span><select value={authoredId} onChange={(event) => { setAuthoredId(event.target.value); seek(-1); }}>
-          <option value="">{study ? "Use case-study walkthrough" : "Entire architecture"}</option>
-          {patternWalks.map(({ id, title }) => <option value={id} key={id}>{title}</option>)}
-        </select></label>}
         {!authored && (study && originalFeature === undefined
           ? <label className={styles.field}><span>Walkthrough</span><select value={featureId} onChange={(event) => chooseFeature(event.target.value)}>
             <option value="">Entire architecture</option>
@@ -271,5 +359,5 @@ export function FlowPreviewPanel({ diagram, summary, templateId, floating, whole
         })}</ol>
       </details>
     </div>
-  </aside>;
+  </aside></>;
 }

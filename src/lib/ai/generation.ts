@@ -13,7 +13,7 @@ import type { TraceabilityBundle } from "@/lib/intelligence/schema";
 import type { ContextPack } from "@/lib/intelligence/context";
 import type { AIUsage } from "./provider";
 
-export const ARCHITECTURE_PROMPT_VERSION = "architecture-v1";
+export const ARCHITECTURE_PROMPT_VERSION = "architecture-v4";
 
 export const AI_COMPONENT_CATALOG = nodeCatalog.map(({ semanticType, category }) => ({ semanticType, category }));
 
@@ -21,6 +21,7 @@ export type GenerationContext = {
   requestId: string;
   promptVersion: typeof ARCHITECTURE_PROMPT_VERSION;
   repairReason?: string;
+  proposal?: import("./compact-design").DesignProposal;
   contextPack?: ContextPack;
   signal?: AbortSignal;
 };
@@ -53,7 +54,7 @@ export function validateGeneratedIR(candidate: unknown): { ir: ArchitectureIR; v
   if (!parsed.success) throw new AIOutputError();
   const ir = parsed.data;
   const validation = validateArchitectureIR(ir);
-  const reasons = validation.errors.map((finding) => finding.message);
+  const reasons = validation.errors.map(({message,affectedIds}) => [message,...affectedIds].join(" "));
   if (ir.components.length < 6 || ir.components.length > 15) reasons.push("A first draft must contain between 6 and 15 components.");
   if (ir.flows.length < Math.max(1, ir.components.length - 1)) reasons.push("Components must form a connected, reviewable architecture.");
   const connected = new Set(ir.flows.flatMap((flow) => [flow.source, flow.target]));
@@ -141,13 +142,15 @@ export async function generateArchitecture(
   const provider = options.provider ?? await getAIProvider();
   const context = buildGenerationContext(request, options.requestId ?? crypto.randomUUID(), { contextPack: options.contextPack, signal: options.signal });
   const traceability = buildInputTraceability(request);
+  let proposal: GenerationContext["proposal"];
   let firstUsage: AIUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUsd: 0 };
 
   try {
     const providerResult = await provider.generate(request, context);
     firstUsage = providerResult.usage;
+    proposal = providerResult.proposal;
     const { ir, validation } = validateGeneratedIR(providerResult.output);
-    const diagram = validateGeneratedDiagram(compileArchitectureIR(ir));
+    const diagram = ir.componentDesign ? compileArchitectureIR(ir) : validateGeneratedDiagram(compileArchitectureIR(ir));
     const presentation = presentationFromDiagram(diagram);
     const artifact = await createArchitectureSnapshot({ diagramId: diagram.id, diagramVersion: 1, irVersion: 1, ir, traceability, presentation, createdAt: diagram.createdAt, updatedAt: diagram.updatedAt });
     return {
@@ -168,9 +171,9 @@ export async function generateArchitecture(
   } catch (error) {
     if (!(error instanceof AIOutputError || error instanceof AISemanticValidationError)) throw error;
     const reason = error instanceof AISemanticValidationError ? error.reasons.join(" ") : "Return a complete schema-valid architecture.";
-    const repaired = await provider.repair(request, { ...context, repairReason: reason });
+    const repaired = await provider.repair(request, { ...context, proposal, repairReason: reason });
     const { ir, validation } = validateGeneratedIR(repaired.output);
-    const diagram = validateGeneratedDiagram(compileArchitectureIR(ir));
+    const diagram = ir.componentDesign ? compileArchitectureIR(ir) : validateGeneratedDiagram(compileArchitectureIR(ir));
     const presentation = presentationFromDiagram(diagram);
     const artifact = await createArchitectureSnapshot({ diagramId: diagram.id, diagramVersion: 1, irVersion: 1, ir, traceability, presentation, createdAt: diagram.createdAt, updatedAt: diagram.updatedAt });
     return {

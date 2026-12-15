@@ -120,7 +120,7 @@ export type GenerationJobRecord = {
   completed_at: string | null;
 };
 
-function publicFailureMessage(code: string | null) {
+export function publicFailureMessage(code: string | null) {
   switch (code) {
     case "configuration": return "Generation is not configured for the requested mode.";
     case "provider_timeout": return "Generation timed out before this stage completed.";

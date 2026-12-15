@@ -1,0 +1,12 @@
+.review { max-width: 880px; margin: 4rem auto; padding: 0 1.25rem; color:var(--text) }
+.review h1 { font-size:clamp(2rem,5vw,3.5rem);letter-spacing:-.045em;line-height:1.1;margin:.5rem 0 }
+.review p,.review small { line-height:1.6;color:var(--text-secondary) }
+.review article { padding:1.5rem; background:var(--surface); border:1px solid var(--border);border-radius:18px;margin:1.25rem 0 }
+.review h2 { margin:.4rem 0;letter-spacing:-.025em }
+.review article div { display:flex; gap:10px;flex-wrap:wrap;margin:1rem 0 }
+.review a { background:var(--accent);color:#182018;border-radius:10px;padding:12px;font-weight:650 }
+.review a+a { background:var(--surface-subtle);color:var(--text);border:1px solid var(--border-strong) }
+.review summary {cursor:pointer;font-weight:600;font-size:14px}
+.review section { padding-top:1rem; border-top:1px solid var(--border); margin-top:1rem; overflow-wrap:anywhere }
+.review details + details { margin-top:.8rem }
+.review article { scroll-margin-top:6rem }

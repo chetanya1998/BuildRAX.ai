@@ -12,6 +12,7 @@ export type AIUsage = {
 
 export type ArchitectureProviderResult = {
   output: ArchitectureIR;
+  proposal?: import("./compact-design").DesignProposal;
   usage: AIUsage;
 };
 

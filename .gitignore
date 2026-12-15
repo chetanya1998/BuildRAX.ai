@@ -25,3 +25,6 @@ next-env.d.ts
 .DS_Store
 *.pem
 npm-debug.log*
+
+# Local guest preview exports
+/.local-designs/

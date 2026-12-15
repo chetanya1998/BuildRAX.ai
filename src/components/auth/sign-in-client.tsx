@@ -80,6 +80,7 @@ export function SignInClient({ nextPath, authError, configured }: { nextPath: st
       if (!supabase) return setNotice(unavailable);
       const { error } = await supabase.auth.signInWithOtp({ email: address, options: {
         shouldCreateUser: true,
+        emailRedirectTo: window.location.origin + "/auth/callback?next=" + encodeURIComponent(nextPath),
         captchaToken: captchaToken || undefined,
       } });
       if (error) {
@@ -99,7 +100,7 @@ export function SignInClient({ nextPath, authError, configured }: { nextPath: st
         else setNotice("We couldn’t send a sign-in email right now. Try again shortly.");
         return;
       }
-      if (sentTo) setNotice("We sent a new code. Use the most recent email.");
+      if (sentTo) setNotice("Use the link or code in your latest email.");
       setSentTo(address);
       setCooldownAddress(address);
       setCode("");
@@ -115,7 +116,7 @@ export function SignInClient({ nextPath, authError, configured }: { nextPath: st
 
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || code.length !== 6 || !sentTo) return;
+    if (busy || code.length < 6 || code.length > 10 || !sentTo) return;
     setBusy(true);
     setNotice("");
     try {
@@ -146,17 +147,17 @@ export function SignInClient({ nextPath, authError, configured }: { nextPath: st
     <main id="main" className={styles.page}>
       <section className={styles.card} aria-labelledby="sign-in-title">
         <h1 id="sign-in-title">{sentTo ? "Check your email" : "Continue to BuildRAX"}</h1>
-        <p>{sentTo ? <>Enter the six-digit code from the email sent to <strong>{sentTo}</strong>.</> : "Enter your email and we’ll send you a six-digit sign-in code."}</p>
+        <p>{sentTo ? <>Open the sign-in link in this browser or enter the code sent to <strong>{sentTo}</strong>.</> : "Enter your email and we’ll email you a sign-in link or code."}</p>
         <form id="email-auth-form" onSubmit={sentTo ? verifyCode : sendCode}>
-          {sentTo ? <label><span>Verification code</span><input ref={codeInput} className={styles.code} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /></label>
+          {sentTo ? <label><span>Verification code</span><input ref={codeInput} className={styles.code} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 10))} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}" required /></label>
             : <label><span>Email address</span><input ref={emailInput} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" type="email" autoComplete="email" required maxLength={254} /></label>}
         </form>
         {siteKey && <><Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" onReady={() => setReady(true)} onError={() => setCaptchaError(true)} /><div ref={captcha} />{captchaError && <p className={styles.notice} role="alert">The security check couldn’t load. Refresh this page and try again.</p>}</>}
-        <Button className={styles.submit} type="submit" form="email-auth-form" disabled={!configured || busy || (sentTo ? code.length !== 6 : requestOnCooldown || Boolean(siteKey && !captchaToken))}><Mail size={16} aria-hidden="true" />{busy ? (sentTo ? "Working…" : "Sending…") : sentTo ? "Verify and continue" : requestOnCooldown ? `Send a code in ${remaining}s` : "Send me a code"}</Button>
+        <Button className={styles.submit} type="submit" form="email-auth-form" disabled={!configured || busy || (sentTo ? code.length < 6 || code.length > 10 : requestOnCooldown || Boolean(siteKey && !captchaToken))}><Mail size={16} aria-hidden="true" />{busy ? (sentTo ? "Working…" : "Sending…") : sentTo ? "Verify and continue" : requestOnCooldown ? `Send a code in ${remaining}s` : "Email me a sign-in link or code"}</Button>
         {(availabilityNotice || notice) && <p className={styles.notice} role="status">{availabilityNotice || notice}</p>}
         {sentTo && <div className={styles.actions}>
           <button type="button" onClick={changeEmail} disabled={busy}>Change email</button>
-          <button type="button" onClick={() => void sendCode()} disabled={busy || remaining > 0 || Boolean(siteKey && !captchaToken)}>{remaining > 0 ? `Resend in ${remaining}s` : "Resend code"}</button>
+          <button type="button" onClick={() => void sendCode()} disabled={busy || remaining > 0 || Boolean(siteKey && !captchaToken)}>{remaining > 0 ? `Resend in ${remaining}s` : "Resend email"}</button>
         </div>}
         <p className={styles.footnote}><Link href={/^\/draft\/[^/?#]+/.test(nextPath) ? nextPath.split("?")[0] as `/draft/${string}` : "/#design"}>Continue without signing in</Link></p>
       </section>
