@@ -3,6 +3,7 @@ import type { createGenerationJobSchema } from "@/lib/generation-jobs/schema";
 
 type GenerationSession = {
   authenticated: boolean;
+  guestFree?: boolean;
   modelLabel: string;
   view: "highLevel" | "components";
   submission: z.infer<typeof createGenerationJobSchema>;

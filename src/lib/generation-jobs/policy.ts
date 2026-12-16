@@ -20,6 +20,11 @@ export function generationModelAvailability(): GenerationModelAvailability {
   return { openrouter: liveGenerationEnabled() && Boolean(selectedAIProvider("nemotron")), claude, paidAuto: claude && process.env.AI_AUTO_ALLOW_CLAUDE === "true" };
 }
 
+export function hostedGuestEnabled() {
+  return process.env.NODE_ENV === "production" && process.env.GUEST_FREE_AI !== "false" &&
+    generationModelAvailability().openrouter;
+}
+
 export function generationCandidates(choice?: GenerationModel): { choice: string; config: AIProviderConfig }[] {
   if (!liveGenerationEnabled() || choice === "basic") return [];
   if (!choice) {

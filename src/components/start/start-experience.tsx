@@ -8,6 +8,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { createDiagram } from "@/lib/domain/factory";
 import { getTemplate } from "@/lib/domain/templates";
 import type { GenerationRequest } from "@/lib/domain/schema";
+import { useGuestCredits } from "@/components/ui/guest-credits";
 import { useHydrated } from "@/lib/ui/use-hydrated";
 import { claudeModel, freeGenerationModels, generationModelLabel, generationModelSchema, type GenerationModel, type GenerationModelAvailability } from "@/lib/ai/model-catalog";
 import { rememberGenerationSession } from "./generation-session";
@@ -55,7 +56,9 @@ export function StartExperience({ initialTemplate, authenticated = false, models
   const hydrated = useHydrated();
   const selected = getTemplate(initialTemplate ?? "");
   const localGuest = !authenticated && models.localGuest && models.openrouter;
-  const canChoose = authenticated || localGuest;
+  const guestFree = !authenticated && !!models.guestFree && models.openrouter;
+  const credits = useGuestCredits(guestFree);
+  const canChoose = authenticated || localGuest || guestFree;
   const canUseAuto = canChoose && (models.openrouter || models.paidAuto);
   const availableSelection = input.model === "auto" || input.model === "basic" || (input.model === "claude" ? authenticated && models.claude : models.openrouter);
   const model = canChoose && availableSelection && input.model !== "auto"
@@ -75,7 +78,7 @@ export function StartExperience({ initialTemplate, authenticated = false, models
 
     const attemptId = crypto.randomUUID();
     rememberGenerationSession({
-      authenticated,
+      authenticated, guestFree,
       view: input.view,
       modelLabel: generationModelLabel(model),
       submission: {
@@ -154,7 +157,7 @@ export function StartExperience({ initialTemplate, authenticated = false, models
             <Button variant="tertiary" onClick={() => editInput("prompt", examplePrompt)} disabled={!hydrated || busy}>Try an example</Button>
           </div>
           <div className={styles.composerActions}>
-            <Button onClick={generate} disabled={!hydrated || busy}>{busy ? "Opening canvas…" : selected ? "Adapt template" : "Generate architecture"} <ArrowRight size={15} /></Button>
+            <Button onClick={generate} disabled={!hydrated || busy || (model !== "basic" && credits?.remaining === 0)}>{busy ? "Opening canvas…" : selected ? "Adapt template" : "Generate architecture"} <ArrowRight size={15} /></Button>
           </div>
         </div>
         {error && <div className={styles.error} role="status">{error}</div>}
@@ -180,7 +183,11 @@ export function StartExperience({ initialTemplate, authenticated = false, models
         <Button variant="tertiary" onClick={() => void openStarter()} disabled={!hydrated || busy}><PencilRuler size={15} /> Blank canvas</Button>
         {selected && <ButtonLink href="/#design" variant="tertiary">Clear template</ButtonLink>}
       </div>
+      {guestFree && <p className={styles.guestHint} aria-live="polite">
+        {credits ? credits.remaining+"/"+credits.limit+" free AI credits left" : "10 free AI credits per day"} · Resets at midnight UTC.
+        {credits?.remaining === 0 ? " Choose Basic draft to continue." : " One credit per AI attempt, including retries you start. Prompts go to OpenRouter."}
+      </p>}
       {localGuest && <p className={styles.guestHint}>Local preview · Free AI requests go to OpenRouter. Drafts stay in this browser.</p>}
-      {!authenticated && !localGuest && <p className={styles.guestHint}>Guests can make basic drafts. <Link href="/sign-in?next=%2F%23design">Sign in for AI generation</Link></p>}
+      {!authenticated && !localGuest && !guestFree && <p className={styles.guestHint}>Guests can make basic drafts. <Link href="/sign-in?next=%2F%23design">Sign in for AI generation</Link></p>}
     </div>;
 }

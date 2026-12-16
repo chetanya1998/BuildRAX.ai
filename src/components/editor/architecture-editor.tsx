@@ -1,5 +1,6 @@
 "use client";
 
+import { CanvasGuestCredits } from "@/components/ui/guest-credits";
 import { PreviewGuides } from "./preview-guides";
 
 import {
@@ -1840,6 +1841,7 @@ function ArchitectureEditorInner({ highLevelNodes, startFeatures, resumeWalk, re
         </> },
       ]} />
       <div className={styles.topActions}>
+        {!hasReference && !persisted && <CanvasGuestCredits />}
         <button className={`${styles.topButton} ${styles.previewButton}`} ref={previewTrigger} onClick={openFlowPreview} disabled={previewOpen || showScenarios || hasTransientInteraction(interaction) || Boolean(dragSnapshot) || !diagram.nodes.length} aria-label="Play preview"><Play size={15} /><span>Play preview</span></button>
         <button className={`${styles.topButton} ${styles.handoffButton}`} aria-label="Handoff" onClick={() => setPanel("export")}><Download size={14} /><span>Handoff</span></button>
         <ThemeToggle />
@@ -1858,6 +1860,7 @@ function ArchitectureEditorInner({ highLevelNodes, startFeatures, resumeWalk, re
       {importedRepository && <div role="group" aria-label="Repository architecture">
         <button type="button" aria-pressed={panel==="docs"} disabled={previewOpen} onClick={()=>setPanel(panel==="docs"?null:"docs")}><FileText size={15}/> Source findings</button>
       </div>}
+      {!persisted && <CanvasGuestCredits />}
       {referenceError ? <span role="alert">{referenceError}</span> : switchingReference ? <span role="status">Opening {viewNames[switchingReference].toLowerCase()}…</span>
         : !onView && currentReferenceView === "components" && <span className={styles.referenceHint}>Select a node to read what it does and see its source.</span>}
     </div>}

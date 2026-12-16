@@ -128,9 +128,9 @@ export function GenerationCanvas({ attemptId }: { attemptId: string }) {
             return;
           }
           setView({ ...initialView, jobId: attemptId, step: "design", progress: 35, model: modelLabel, message: "Designing with a free OpenRouter model…" });
-          const { artifact, meta } = await requestJson("/api/v1/local-generation", {
+          const { artifact, meta } = await requestJson(session.guestFree ? "/api/v1/guest-generation" : "/api/v1/local-generation", {
             method: "POST", headers, body: JSON.stringify(submission),
-          }, signal, 285_000);
+          }, signal, session.guestFree ? 65_000 : 285_000);
           setView({ ...initialView, status: "opening", step: "layout", progress: 100, diagram: artifact.diagram,
             model: completedModelLabel(meta), message: "Opening your canvas…" });
           const href = await saveArchitecture({ diagram: artifact.diagram, authenticated: false, prompt: submission.request.prompt, artifact, signal });

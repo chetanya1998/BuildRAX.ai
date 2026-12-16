@@ -80,6 +80,20 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("new architecture journey", () => {
+  it("offers hosted guests only free models and keeps Basic available at zero credits", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({remaining:0,limit:10,resetsAt:Date.now()+60000}));
+    render(<StartExperience models={{guestFree:true,openrouter:true,claude:true,paidAuto:true}}/>);
+    expect(await screen.findByText(/0\/10 free AI credits left/)).toBeVisible();
+    const picker=screen.getByRole("combobox",{name:"Generation model"});
+    expect(picker).toHaveValue("auto");
+    expect(screen.getByRole("option",{name:/Claude/}).parentElement).toBeDisabled();
+    for(const option of screen.getAllByRole("option",{name:/· Free/})) expect(option.parentElement).toBeEnabled();
+    const generate=screen.getByRole("button",{name:"Generate architecture"});
+    expect(generate).toBeDisabled();
+    fireEvent.change(picker,{target:{value:"basic"}});
+    expect(generate).toBeEnabled();
+  });
+
   it("uses free local AI without creating an account project", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ expiresAt: Date.now()+60000 }))
       .mockResolvedValueOnce(Response.json(generatedResult));
