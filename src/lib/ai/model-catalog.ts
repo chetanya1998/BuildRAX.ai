@@ -11,7 +11,7 @@ export const freeGenerationModels = [
 export const generationModelSchema = z.enum(["auto", "basic", claudeModel.id, ...freeGenerationModels.map(({ id }) => id)]);
 export type GenerationModel = z.infer<typeof generationModelSchema>;
 
-export type GenerationModelAvailability = { guestFree?: boolean; localGuest?: boolean; openrouter: boolean; claude: boolean; paidAuto: boolean };
+export type GenerationModelAvailability = { groq?: boolean; guestFree?: boolean; localGuest?: boolean; openrouter: boolean; claude: boolean; paidAuto: boolean };
 
 export function generationModelLabel(choice: GenerationModel) {
   if (choice === "basic") return "Basic draft";

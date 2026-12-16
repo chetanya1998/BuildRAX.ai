@@ -85,3 +85,27 @@ it("charges only once for an automatic fallback and never sends requests to Clau
   expect((await response.json()).meta.model).toBe("openrouter/free");
   expect(rpc.mock.calls.filter(([,args])=>args.window_seconds===86400)).toHaveLength(0);
 });
+
+it("skips exhausted OpenRouter routes and hands Auto to the independent free fallback",async()=>{
+  vi.stubEnv("GROQ_API_KEY","groq-fixture");
+  const quota = Object.assign(new Error("free-models-per-day"),{status:429});
+  synthesize.mockRejectedValueOnce(quota);
+  const response=await freeGeneration(submit(),"background");
+  expect(response.status).toBe(200);
+  expect(synthesize.mock.calls.map(([,opts])=>opts.provider.id)).toEqual(["openrouter","groq"]);
+  expect((await response.json()).meta.model).toBe("openai/gpt-oss-120b");
+  synthesize.mockRejectedValueOnce(quota);
+  expect((await freeGeneration(submit("nemotron"),"background")).status).toBe(429);
+  expect(synthesize).toHaveBeenCalledTimes(3);
+});
+
+it("retains a bounded fallback window after timeouts without routing content blocks",async()=>{
+  vi.stubEnv("GROQ_API_KEY","groq-fixture");
+  synthesize.mockRejectedValueOnce(Object.assign(new Error("timeout"),{code:"gateway_timeout"}));
+  expect((await freeGeneration(submit(),"background")).status).toBe(200);
+  expect(synthesize.mock.calls[1][1].timeoutMs).toBeLessThanOrEqual(100000);
+  const { AIContentBlockedError } = await import("@/lib/ai/errors");
+  synthesize.mockRejectedValueOnce(new AIContentBlockedError());
+  expect((await freeGeneration(submit(),"background")).status).toBe(422);
+  expect(synthesize).toHaveBeenCalledTimes(3);
+});

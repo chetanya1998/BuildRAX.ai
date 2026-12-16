@@ -162,7 +162,7 @@ export function StartExperience({ initialTemplate, authenticated = false, models
           </div>
         </div>
         {error && <div className={styles.error} role="status">{error}</div>}
-        {!busy && !error && model === "auto" && <p className={styles.modelHint}>{authenticated && models.paidAuto ? "Auto chooses between free models and Claude." : "Auto chooses a free model."} One prompt generates both views.</p>}
+        {!busy && !error && model === "auto" && <p className={styles.modelHint}>{authenticated && models.paidAuto ? "Auto chooses between free models and Claude." : "Auto chooses a free model."} One prompt generates both views.{models.groq && " If OpenRouter is unavailable, Auto can send your prompt to Groq."}</p>}
         {!busy && !error && model === "basic" && <p className={styles.modelHint}>Basic draft uses preset components without AI.</p>}
       </div>
       <details className={styles.contextPanel}>
@@ -186,9 +186,9 @@ export function StartExperience({ initialTemplate, authenticated = false, models
       </div>
       {guestFree && <p className={styles.guestHint} aria-live="polite">
         {credits ? credits.remaining+"/"+credits.limit+" free AI credits left" : "10 free AI credits per day"} · Resets at midnight UTC.
-        {credits?.remaining === 0 ? " Choose Basic draft to continue." : " One credit per successful AI design. Failed generations are free. Prompts go to OpenRouter."}
+        {credits?.remaining === 0 ? " Choose Basic draft to continue." : " One credit per successful AI design. Failed generations are free."}
       </p>}
-      {localGuest && <p className={styles.guestHint}>Local preview · Free AI requests go to OpenRouter. Drafts stay in this browser.</p>}
+      {localGuest && <p className={styles.guestHint}>Local preview · Free AI uses external providers. Drafts stay in this browser.</p>}
       {!authenticated && !localGuest && !guestFree && <p className={styles.guestHint}>Guests can make basic drafts. <Link href="/sign-in?next=%2F%23design">Sign in for AI generation</Link></p>}
     </div>;
 }

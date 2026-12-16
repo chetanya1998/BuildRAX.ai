@@ -84,6 +84,7 @@ function waitForPoll(signal: AbortSignal, interval=450) {
 
 function completedModelLabel({ provider, model }: GenerationResult["meta"]) {
   if (provider === "deterministic") return "Basic draft";
+  if (provider === "groq") return "Groq · GPT-OSS 120B";
   if (provider === "anthropic") return "Claude";
   return freeGenerationModels.find((candidate) => candidate.model === model)?.label ?? model;
 }
@@ -127,7 +128,7 @@ export function GenerationCanvas({ attemptId }: { attemptId: string }) {
             setView({ ...initialView, status: "cancelled", message: "Generation cancelled.", recovery: "retry" });
             return;
           }
-          setView({ ...initialView, jobId: attemptId, step: "design", progress: 35, model: modelLabel, message: "Designing with a free OpenRouter model…" });
+          setView({ ...initialView, jobId: attemptId, step: "design", progress: 35, model: modelLabel, message: "Designing with a free AI model…" });
           let result = session.guestFree && jobId && action!=="retry" ? {pending:true,job:jobId}
             : await requestJson(session.guestFree ? "/api/v1/guest-generation" : "/api/v1/local-generation", {
               method:"POST",headers,body:JSON.stringify(submission),
@@ -139,7 +140,7 @@ export function GenerationCanvas({ attemptId }: { attemptId: string }) {
             while(result.pending){
               const seconds=Math.floor((Date.now()-started)/1000);
               if(seconds>240) throw new Error("Free AI took too long to finish. Please try again later.");
-              setView(current=>({...current,message:"Designing with a free OpenRouter model… "+seconds+"s"}));
+              setView(current=>({...current,message:"Designing with a free AI model… "+seconds+"s"}));
               await waitForPoll(signal,2500);
               result=await requestJson("/api/v1/guest-generation?job="+encodeURIComponent(job),{method:"GET",cache:"no-store"},signal);
             }

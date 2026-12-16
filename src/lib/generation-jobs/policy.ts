@@ -15,9 +15,17 @@ export function liveGenerationConfig() {
   return configuredAIProvider();
 }
 
+// Only Auto can route to this independent fallback. The account must be on Groq's free plan.
+export function groqFallback(): AIProviderConfig | undefined {
+  const apiKey = process.env.GROQ_API_KEY?.trim();
+  if (apiKey && liveGenerationEnabled()) return {
+    id: "groq", apiKey, model: "openai/gpt-oss-120b", freeFormat: "json_schema",
+  };
+}
+
 export function generationModelAvailability(): GenerationModelAvailability {
   const claude = liveGenerationEnabled() && Boolean(selectedAIProvider("claude"));
-  return { openrouter: liveGenerationEnabled() && Boolean(selectedAIProvider("nemotron")), claude, paidAuto: claude && process.env.AI_AUTO_ALLOW_CLAUDE === "true" };
+  return { groq: Boolean(groqFallback()), openrouter: liveGenerationEnabled() && Boolean(selectedAIProvider("nemotron")), claude, paidAuto: claude && process.env.AI_AUTO_ALLOW_CLAUDE === "true" };
 }
 
 export function hostedGuestEnabled() {
@@ -51,6 +59,8 @@ export function localFreeCandidates(choice: GenerationModel) {
     choice,
     config: { ...first.config, model, freeFormat: "json_schema" as const },
   });
+  const groq = groqFallback();
+  if (groq) return [first, {choice:"groq",config:groq}, fallback("free-pool", "openrouter/free")];
   return [first, fallback("free-pool", "openrouter/free"), ...candidates.filter(candidate => candidate.choice === "gemma-fast")];
 }
 

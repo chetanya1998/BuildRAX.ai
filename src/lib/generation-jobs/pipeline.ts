@@ -20,7 +20,7 @@ import { HttpError } from "@/lib/server/http";
 import { assertSharedRateScopes } from "@/lib/server/rate-limit";
 import { checkpointGenerationJob, completeGenerationJob, failGenerationJob, leaseGenerationJob, readCachedSynthesis, readGenerationJob, readGenerationStages } from "./store";
 import { generationModeSchema, generationResultSchema, generationValidationSchema } from "./schema";
-import { generationCandidates } from "./policy";
+import { generationCandidates, groqFallback } from "./policy";
 
 const progressByStage = { evidence: 12, requirements: 24, context: 38, rules: 50, synthesis: 68, validation: 82, layout: 94 } as const;
 const synthesisStageSchema = z.object({ ir: architectureIRSchema, meta: gatewayMetadataSchema, cacheVersion: z.string().optional(), cacheHit: z.boolean().optional() }).strict();
@@ -135,7 +135,7 @@ export async function processGenerationJob(options: { jobId: string; subjectKey:
         const reservedCalls = provider === "openai" ? 2 : 5;
         if (dailyLimit < reservedCalls) throw new AIGatewayConfigurationError("Provider budget is misconfigured.");
         const result = await runArchitectureSynthesis(request, {
-          requestId: options.jobId, signal, timeoutMs: 38_000,
+          requestId: options.jobId, signal, timeoutMs: model === "auto" && groqFallback() && provider === "openrouter" ? 24_000 : 38_000,
           provider: new ResponsesArchitectureProvider(config),
           admitLiveProvider: () => admit(provider, reservedCalls).then(() => undefined),
         });
@@ -146,6 +146,11 @@ export async function processGenerationJob(options: { jobId: string; subjectKey:
       catch (error) {
         const status = error && typeof error === "object" && "status" in error ? error.status : undefined;
         // Explicit model selections and content blocks never switch providers.
+        const fallback = model === "auto" && ranked[0].config.id === "openrouter" && groqFallback();
+        if (fallback && !signal.aborted && !(error instanceof HttpError) &&
+          ["provider_timeout","provider_rate_limited","model_unavailable","invalid_model_output","semantic_validation_failed","provider_failure"].includes(classifyAIError(error))) {
+          return synthesize(fallback);
+        }
         if (!ranked[1] || signal.aborted || typeof status !== "number" || ![404, 429, 500, 502, 503, 529].includes(status)) throw error;
         return synthesize(ranked[1].config);
       }

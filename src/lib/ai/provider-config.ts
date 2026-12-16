@@ -2,7 +2,7 @@ import "server-only";
 import { claudeModel, freeGenerationModels, type GenerationModel } from "./model-catalog";
 
 export type AIProviderConfig = {
-  id: "openai" | "openrouter" | "anthropic";
+  id: "openai" | "openrouter" | "anthropic" | "groq";
   model: string;
   apiKey: string;
   freeFormat?: "json_schema" | "json_object";

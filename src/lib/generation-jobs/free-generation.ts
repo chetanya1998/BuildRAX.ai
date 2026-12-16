@@ -12,7 +12,7 @@ import { admitGuest } from "@/lib/server/guest-credits";
 
 export async function freeGeneration(request: Request, environment: "local" | "hosted" | "background") {
   const hosted = environment !== "local";
-  const deadline = Date.now() + (environment==="background" ? 210_000 : 54_000);
+  const deadline = Date.now() + (hosted ? 210_000 : 270_000);
   try {
     const parsed = createGenerationJobSchema.safeParse(await readJson(request, 76_000));
     if (!parsed.success) return inputValidationError(parsed.error);
@@ -26,12 +26,15 @@ export async function freeGeneration(request: Request, environment: "local" | "h
     } else if (!hosted) {
       await assertSharedRateLimit(request, "local-generation", {limit: 12, windowSeconds: 600});
     }
-    for (const {config} of candidates) {
+    const exhausted = new Set<string>();
+    while (candidates.length) {
+      const {config} = candidates.shift()!;
+      if (exhausted.has(config.id)) continue;
       request.signal.throwIfAborted();
-      if (hosted && deadline - Date.now() < 4000) throw new HttpError(504, "Free AI took too long. Try a shorter prompt or a basic draft.");
+      if (deadline - Date.now() < 8000) throw new HttpError(504, "Free AI took too long. Try a shorter prompt or a basic draft.");
       try {
         const { data, meta } = await runArchitectureSynthesis(input, {
-          requestId, background: environment === "background", signal: request.signal, timeoutMs: hosted ? deadline - Date.now() : 90_000,
+          requestId, background: environment === "background", signal: request.signal, timeoutMs: Math.min(deadline - Date.now(), config.id === "groq" ? 92_000 : 100_000),
           provider: new ResponsesArchitectureProvider(config),
           admitLiveProvider: async () => {
             if (hosted) {
@@ -47,16 +50,16 @@ export async function freeGeneration(request: Request, environment: "local" | "h
       } catch (error) {
         if (error instanceof HttpError) throw error;
         const code = classifyAIError(error);
-        console.warn("Free generation", config.model, code);
+        const status = error && typeof error === "object" && "status" in error ? error.status : null;
+        console.warn("Free generation", config.id, config.model, code, typeof status === "number" ? status : null);
         if (code === "provider_rate_limited") {
-          if (error instanceof Error && /per.day|daily|free-models-per-day/i.test(error.message)) {
-            throw new HttpError(429, "OpenRouter’s daily free request limit was reached. Try again after the quota resets.");
-          }
-          if (config === candidates.at(-1)?.config) {
-            throw new HttpError(429, "OpenRouter is limiting requests. Please try again later.");
+          const daily = error instanceof Error && /per.day|daily|free-models-per-day|requests per day|tokens per day/i.test(error.message);
+          if (daily) exhausted.add(config.id);
+          if (!candidates.some(next => !exhausted.has(next.config.id))) {
+            throw new HttpError(429, daily ? "The available free AI quota is exhausted. Try later or choose Basic draft." : "Free AI is temporarily rate limited. Please try again later.");
           }
         }
-        if (code === "content_blocked" || code === "provider_cancelled" || config === candidates.at(-1)?.config)
+        if (code === "content_blocked" || code === "provider_cancelled" || !candidates.some(next => !exhausted.has(next.config.id)))
           throw new HttpError(code === "content_blocked" ? 422 : 502, code === "provider_failure" ? "The free AI service could not complete this design. Your balance is unchanged." : publicFailureMessage(code));
       }
     }

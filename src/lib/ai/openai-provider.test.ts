@@ -80,7 +80,7 @@ describe("OpenRouter architecture provider", () => {
       .mockResolvedValueOnce(safe())
       .mockResolvedValueOnce(modelResponse({...proposal, links:proposal.links.slice(0,-1)}))
       .mockResolvedValueOnce(safe())
-      .mockResolvedValueOnce(modelResponse({links:proposal.links.slice(-1), workflows:proposal.workflows}))
+      .mockResolvedValueOnce(modelResponse({links:proposal.links.slice(-1)}))
       .mockResolvedValueOnce(safe());
     vi.stubGlobal("fetch", api);
     const result = await generateArchitecture(request, {provider:new ResponsesArchitectureProvider(config)});
@@ -156,4 +156,25 @@ describe("OpenRouter architecture provider", () => {
     await expect(new ResponsesArchitectureProvider(config).proposeEdit(createDiagram("Orders"), "Add a cache", [], new AbortController().signal)).rejects.toThrow(errorType);
     expect(api).toHaveBeenCalledOnce();
   });
+});
+
+it("uses Groq's independent endpoint, validates both sides and resolves unique part aliases",async()=>{
+  const proposal=architectureProposal();
+  proposal.workflows[0].start="Screen";
+  proposal.links[1].from="P1";
+  const chat=(output:unknown)=>Response.json({choices:[{finish_reason:"stop",message:{content:JSON.stringify(output)}}]});
+  const api=vi.fn<typeof fetch>().mockResolvedValueOnce(chat({safe:true})).mockResolvedValueOnce(chat(proposal)).mockResolvedValueOnce(chat({safe:true}));
+  vi.stubGlobal("fetch",api);
+  const provider=new ResponsesArchitectureProvider({id:"groq",model:"openai/gpt-oss-120b",apiKey:"test-groq",freeFormat:"json_schema"});
+  const result=await generateArchitecture(request,{provider});
+  expect(result.validation.valid).toBe(true);
+  expect(result.ir.componentDesign?.workflows?.[0].path).toEqual(["p0","p1"]);
+  expect(api).toHaveBeenCalledTimes(3);
+  for(const [url,init] of api.mock.calls){
+    expect(String(url)).toBe("https://api.groq.com/openai/v1/chat/completions");
+    const body=JSON.parse(init?.body as string);
+    expect(body.response_format.json_schema.strict).toBe(true);
+    expect(body.provider).toBeUndefined();
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer test-groq");
+  }
 });
