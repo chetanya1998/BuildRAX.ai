@@ -7,11 +7,12 @@ import { apiError, HttpError, inputValidationError, readJson } from "@/lib/serve
 import { assertSharedRateLimit, assertSharedRateScopes } from "@/lib/server/rate-limit";
 import { createGenerationReceipt } from "@/lib/server/generation-receipt";
 
+import { queueGuest } from "./guest-queue";
 import { reserveGuestCredit } from "@/lib/server/guest-credits";
 
-export async function freeGeneration(request: Request, environment: "local" | "hosted") {
-  const hosted = environment === "hosted";
-  const deadline = Date.now() + 54_000;
+export async function freeGeneration(request: Request, environment: "local" | "hosted" | "background") {
+  const hosted = environment !== "local";
+  const deadline = Date.now() + (environment==="background" ? 175_000 : 54_000);
   try {
     const parsed = createGenerationJobSchema.safeParse(await readJson(request, 76_000));
     if (!parsed.success) return inputValidationError(parsed.error);
@@ -19,9 +20,10 @@ export async function freeGeneration(request: Request, environment: "local" | "h
     if (!model || model === "basic" || model === "claude") throw new HttpError(400, "Choose Auto or a free model.");
     const candidates = localFreeCandidates(model);
     if (!candidates.length) throw new HttpError(503, "Free AI is currently unavailable.");
-    if (hosted) {
+    if (environment==="hosted") {
       await reserveGuestCredit(request);
-    } else {
+      return await queueGuest(request,parsed.data);
+    } else if (!hosted) {
       await assertSharedRateLimit(request, "local-generation", {limit: 12, windowSeconds: 600});
     }
     for (const {config} of candidates) {

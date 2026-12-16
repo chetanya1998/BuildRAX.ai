@@ -67,7 +67,7 @@ async function requestJson(url: string, init: RequestInit, signal: AbortSignal, 
   return body;
 }
 
-function waitForPoll(signal: AbortSignal) {
+function waitForPoll(signal: AbortSignal, interval=450) {
   return new Promise<void>((resolve, reject) => {
     signal.throwIfAborted();
     const onAbort = () => {
@@ -77,7 +77,7 @@ function waitForPoll(signal: AbortSignal) {
     const timeout = window.setTimeout(() => {
       signal.removeEventListener("abort", onAbort);
       resolve();
-    }, 450);
+    }, interval);
     signal.addEventListener("abort", onAbort, { once: true });
   });
 }
@@ -128,9 +128,23 @@ export function GenerationCanvas({ attemptId }: { attemptId: string }) {
             return;
           }
           setView({ ...initialView, jobId: attemptId, step: "design", progress: 35, model: modelLabel, message: "Designing with a free OpenRouter model…" });
-          const { artifact, meta } = await requestJson(session.guestFree ? "/api/v1/guest-generation" : "/api/v1/local-generation", {
-            method: "POST", headers, body: JSON.stringify(submission),
-          }, signal, session.guestFree ? 65_000 : 285_000);
+          let result = session.guestFree && jobId && action!=="retry" ? {pending:true,job:jobId}
+            : await requestJson(session.guestFree ? "/api/v1/guest-generation" : "/api/v1/local-generation", {
+              method:"POST",headers,body:JSON.stringify(submission),
+            }, signal, session.guestFree ? 15000 : 285000);
+          if (session.guestFree && result.pending) {
+            const job=result.job;
+            rememberGenerationSession({...session,jobId:job});
+            const started=Date.now();
+            while(result.pending){
+              const seconds=Math.floor((Date.now()-started)/1000);
+              if(seconds>240) throw new Error("Free AI took too long to finish. Please try again later.");
+              setView(current=>({...current,message:"Designing with a free OpenRouter model… "+seconds+"s"}));
+              await waitForPoll(signal,2500);
+              result=await requestJson("/api/v1/guest-generation?job="+encodeURIComponent(job),{method:"GET",cache:"no-store"},signal);
+            }
+          }
+          const {artifact,meta}=result;
           setView({ ...initialView, status: "opening", step: "layout", progress: 100, diagram: artifact.diagram,
             model: completedModelLabel(meta), message: "Opening your canvas…" });
           const href = await saveArchitecture({ diagram: artifact.diagram, authenticated: false, prompt: submission.request.prompt, artifact, signal });

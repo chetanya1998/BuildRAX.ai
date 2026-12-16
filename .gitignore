@@ -28,3 +28,4 @@ npm-debug.log*
 
 # Local guest preview exports
 /.local-designs/
+/netlify/functions/guest-ai-background.mjs
