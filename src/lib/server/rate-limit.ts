@@ -77,7 +77,7 @@ export async function assertSharedRateScopes(scopes: string[], options: SharedRa
   return consumeScopes(scopes.map((scope) => ({ scope, requestLimit, costLimit })), windowSeconds, costUnits);
 }
 
-async function consumeScopes(scopes: Array<{ scope: string; requestLimit: number; costLimit: number }>, windowSeconds: number, costUnits: number) {
+export async function consumeScopes(scopes: Array<{ scope: string; requestLimit: number; costLimit: number }>, windowSeconds: number, costUnits: number) {
   const admin = createSupabaseAdminClient();
   if (admin) {
     const { data, error } = await admin.rpc("consume_shared_rate_limits", {

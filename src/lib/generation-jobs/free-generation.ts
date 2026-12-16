@@ -8,7 +8,7 @@ import { assertSharedRateLimit, assertSharedRateScopes } from "@/lib/server/rate
 import { createGenerationReceipt } from "@/lib/server/generation-receipt";
 
 import { queueGuest } from "./guest-queue";
-import { reserveGuestCredit } from "@/lib/server/guest-credits";
+import { admitGuest } from "@/lib/server/guest-credits";
 
 export async function freeGeneration(request: Request, environment: "local" | "hosted" | "background") {
   const hosted = environment !== "local";
@@ -21,8 +21,8 @@ export async function freeGeneration(request: Request, environment: "local" | "h
     const candidates = localFreeCandidates(model);
     if (!candidates.length) throw new HttpError(503, "Free AI is currently unavailable.");
     if (environment==="hosted") {
-      await reserveGuestCredit(request);
-      return await queueGuest(request,parsed.data);
+      const scopes = await admitGuest(request);
+      return await queueGuest(request,parsed.data,scopes);
     } else if (!hosted) {
       await assertSharedRateLimit(request, "local-generation", {limit: 12, windowSeconds: 600});
     }

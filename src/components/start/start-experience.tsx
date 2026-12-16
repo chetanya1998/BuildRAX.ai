@@ -186,7 +186,7 @@ export function StartExperience({ initialTemplate, authenticated = false, models
       </div>
       {guestFree && <p className={styles.guestHint} aria-live="polite">
         {credits ? credits.remaining+"/"+credits.limit+" free AI credits left" : "10 free AI credits per day"} · Resets at midnight UTC.
-        {credits?.remaining === 0 ? " Choose Basic draft to continue." : " One credit per AI attempt, including retries you start. Prompts go to OpenRouter."}
+        {credits?.remaining === 0 ? " Choose Basic draft to continue." : " One credit per successful AI design. Failed generations are free. Prompts go to OpenRouter."}
       </p>}
       {localGuest && <p className={styles.guestHint}>Local preview · Free AI requests go to OpenRouter. Drafts stay in this browser.</p>}
       {!authenticated && !localGuest && !guestFree && <p className={styles.guestHint}>Guests can make basic drafts. <Link href="/sign-in?next=%2F%23design">Sign in for AI generation</Link></p>}
