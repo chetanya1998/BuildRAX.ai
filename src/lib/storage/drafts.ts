@@ -21,6 +21,7 @@ export type DraftRecord = {
   id: string;
   diagram: Diagram;
   architecture?: StoredArchitectureArtifact;
+  startedBlank?: boolean;
   prompt?: string;
   status: "ready" | "generating" | "partial" | "error";
   createdAt: string;

@@ -101,6 +101,7 @@ describe("new architecture journey", () => {
     fireEvent.click(screen.getByRole("button", { name: /blank canvas/i }));
     await waitFor(() => expect(saveDraft).toHaveBeenCalledOnce());
     expect(fetch).not.toHaveBeenCalled();
+    expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ startedBlank: true }));
     expect(push).toHaveBeenCalledWith("/draft/11111111-1111-4111-8111-111111111111");
   });
 

@@ -1,15 +1,15 @@
+import { openDrawing } from "./diagram-fixture";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { nodeCatalog } from "../../src/lib/domain/catalog";
 import { openCanvasMenu } from "./canvas-actions";
-import { generateAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
+import { installGenerationJobFixture } from "./generation-job-fixture";
 
 test.beforeEach(async ({ page }) => { await installGenerationJobFixture(page); });
 
 test("auto layout preserves manually nudged positions through undo and reload", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Full canvas authoring is desktop-only.");
-  await page.goto("/start?template=multi-tenant-saas");
-  await generateAndOpen(page);
+  await openDrawing(page);
   const service = page.locator('[data-id="saas-service"]');
   await service.click();
   const original = await service.evaluate((element) => (element as HTMLElement).style.transform);
@@ -73,7 +73,8 @@ test("a template can create a recoverable guest canvas", async ({ page }) => {
   await expect(generateButton).toBeEnabled();
   await generateButton.click();
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
-  await expect(page.getByLabel("Canvas tools")).toBeVisible();
+  await expect(page.getByLabel("Browser recovery status")).toHaveText("Read only");
+  await expect(page.getByLabel("Diagram title")).toHaveAttribute("readonly", "");
   await expect(page.getByText("Tenant service")).toBeVisible();
   await expect(page.locator(".react-flow__node-semantic")).toHaveCount(15);
   const file = page.getByRole("button", { name: "File", exact: true });
@@ -94,8 +95,7 @@ test("template library opens a populated canvas directly", async ({ page }) => {
 
 test("the desktop editor selects without disrupting the canvas and edits a semantic label inline", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Mobile intentionally does not expose the full drawing inspector.");
-  await page.goto("/start?template=multi-tenant-saas");
-  await page.getByRole("button", { name: /open template canvas/i }).click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await expect(page.getByText("Inspector", { exact: true })).toHaveCount(0);
   await page.getByText("Tenant service", { exact: true }).click();
@@ -112,8 +112,7 @@ test("the desktop editor selects without disrupting the canvas and edits a seman
 
 test("desktop canvas tools draw a drag-sized primitive", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Drawing remains desktop-only in the MVP.");
-  await page.goto("/templates");
-  await page.getByRole("button", { name: "Use template" }).first().click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await page.getByRole("button", { name: /Rectangle \(R\)/i }).click();
   const pane = page.locator(".react-flow__pane");
@@ -130,8 +129,7 @@ test("desktop canvas tools draw a drag-sized primitive", async ({ page }, testIn
 
 test("desktop canvas exposes the streamlined shape toolkit and keeps freehand available", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Drawing remains desktop-only in the MVP.");
-  await page.goto("/templates");
-  await page.getByRole("button", { name: "Use template" }).first().click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
 
   await expect(page.getByRole("button", { name: /Ellipse/i })).toHaveCount(0);
@@ -143,8 +141,7 @@ test("desktop canvas exposes the streamlined shape toolkit and keeps freehand av
 
 test("canvas interaction state keeps tools exclusive and keyboard input scoped", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Desktop owns the complete tool and shortcut set.");
-  await page.goto("/templates");
-  await page.getByRole("button", { name: "Use template" }).first().click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
 
   const pointer = page.getByRole("button", { name: "Pointer / select" });
@@ -251,8 +248,7 @@ test("a multiline sticky note can be placed, edited, and recovered", async ({ pa
 
 test("freehand captures a continuous smooth stroke across its live preview", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Drawing remains desktop-only in the MVP.");
-  await page.goto("/templates");
-  await page.getByRole("button", { name: "Use template" }).first().click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   const primitives = page.locator(".react-flow__node-primitive");
   const countBefore = await primitives.count();
@@ -303,8 +299,7 @@ test("freehand captures a continuous smooth stroke across its live preview", asy
 
 test("documentation supports markdown writing, slash inserts, and a live canvas embed", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "The full document workspace is desktop-first.");
-  await page.goto("/start?template=multi-tenant-saas");
-  await page.getByRole("button", { name: /open template canvas/i }).click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
 
   await page.getByRole("button", { name: "Tools", exact: true }).click();
@@ -329,8 +324,7 @@ test("documentation supports markdown writing, slash inserts, and a live canvas 
 
 test("documentation controls expose tooltips and perform their editing actions", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "The full document workspace is desktop-first.");
-  await page.goto("/start?template=multi-tenant-saas");
-  await page.getByRole("button", { name: /open template canvas/i }).click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await page.getByText("Tenant service", { exact: true }).click();
   await page.getByRole("button", { name: "Tools", exact: true }).click();
@@ -377,8 +371,7 @@ test("documentation controls expose tooltips and perform their editing actions",
 
 test("desktop canvas places a component at a chosen point and edits its label inline", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Desktop owns component placement and inline canvas editing in the MVP.");
-  await page.goto("/templates");
-  await page.getByRole("button", { name: "Use template" }).first().click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
 
   const nodes = page.locator(".react-flow__nodes > *");
@@ -417,8 +410,7 @@ test("desktop canvas places a component at a chosen point and edits its label in
 
 test("components command palette filters, handles empty results, and supports keyboard placement", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "The compact mobile drawer is covered by visual review; keyboard placement is desktop-first.");
-  await page.goto("/templates");
-  await page.getByRole("button", { name: "Use template" }).first().click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
 
   await page.getByLabel("Open semantic components").click();
@@ -463,8 +455,7 @@ test("components command palette filters, handles empty results, and supports ke
 
 test("components palette preserves the component drag payload contract", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Direct drag-to-place is a desktop canvas interaction.");
-  await page.goto("/templates");
-  await page.getByRole("button", { name: "Use template" }).first().click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   const nodes = page.locator(".react-flow__nodes > *");
   await expect(nodes).toHaveCount(15);
@@ -484,8 +475,7 @@ test("components palette preserves the component drag payload contract", async (
 
 test("components palette can detach and dock without exposing ellipse controls", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Detached palettes are a desktop affordance.");
-  await page.goto("/templates");
-  await page.getByRole("button", { name: "Use template" }).first().click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await page.getByLabel("Open semantic components").click();
   const palette = page.getByRole("complementary", { name: "Semantic components" });
@@ -499,8 +489,7 @@ test("components palette can detach and dock without exposing ellipse controls",
 
 test("mobile components palette keeps the search and category hierarchy readable", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "mobile", "This assertion targets the mobile full-height palette.");
-  await page.goto("/templates");
-  await page.getByRole("button", { name: "Use template" }).first().click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await page.getByLabel("Open semantic components").click();
   const palette = page.getByRole("complementary", { name: "Semantic components" });
@@ -512,8 +501,7 @@ test("mobile components palette keeps the search and category hierarchy readable
 
 test("desktop component nodes resize and connector handles create an edge", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Mobile intentionally supports light editing only.");
-  await page.goto("/start?template=multi-tenant-saas");
-  await page.getByRole("button", { name: /open template canvas/i }).click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
 
   const service = page.locator('[data-id="saas-service"]');
@@ -551,8 +539,7 @@ test("desktop component nodes resize and connector handles create an edge", asyn
 
 test("semantic connect mode previews valid targets, explains rejection, and undoes as one action", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Mobile intentionally supports light editing only.");
-  await page.goto("/start?template=multi-tenant-saas");
-  await generateAndOpen(page);
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
 
   const edges = page.locator(".react-flow__edge");
@@ -596,8 +583,7 @@ test("semantic connect mode previews valid targets, explains rejection, and undo
 
 test("pointer selection moves nodes, supports multi-selection, and exposes persistent node styles", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Desktop owns marquee selection and node styling.");
-  await page.goto("/start?template=multi-tenant-saas");
-  await page.getByRole("button", { name: /open template canvas/i }).click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
 
   const pointer = page.getByRole("button", { name: "Pointer / select" });
@@ -659,8 +645,7 @@ test("pointer selection moves nodes, supports multi-selection, and exposes persi
 
 test("pointer drag creates an area selection across canvas nodes", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "mobile", "Desktop owns marquee selection.");
-  await page.goto("/start?template=multi-tenant-saas");
-  await page.getByRole("button", { name: /open template canvas/i }).click();
+  await openDrawing(page);
   await expect(page).toHaveURL(/\/draft\//, { timeout: 15_000 });
   await page.getByRole("button", { name: "Pointer / select" }).click();
 

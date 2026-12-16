@@ -372,7 +372,7 @@ type ProjectOption = { id: string; name: string };
 type DocumentSource = "user-edit" | "ai-generated" | "guest-migration" | "legacy";
 type DocumentCloudState = "saved" | "pending" | "saving" | "conflict" | "error";
 type PreviewPosition = {walk:string;edge?:string;index:number;playing:boolean};
-type EditorProps = { highLevelNodes?: Diagram["nodes"]; startFeatures?:boolean; resumeWalk?:PreviewPosition; rememberWalk?:(position:PreviewPosition)=>void; workflowGraph?: ArchitectureIR["componentDesign"]; componentFirst?: boolean; onView?: (view: ReferenceView, preview: boolean) => void; initialDiagram: Diagram; initialIR?: ArchitectureIR; initialTraceability?: TraceabilityBundle; initialIrVersion?: number; initialDocument?: string; initialDocumentVersion?: number; initialDocumentSource?: DocumentSource; readOnly?: boolean; persisted?: boolean; projectId?: string; projectOptions?: ProjectOption[]; recoveryScope?: RecoveryScope; initialRecovery?: RecoveryRecord; recoveredUnsynced?: boolean; startPreview?: boolean; referenceViews?: ReferenceViews; pendingReference?: ProjectReference };
+type EditorProps = { startedBlank?: boolean; highLevelNodes?: Diagram["nodes"]; startFeatures?:boolean; resumeWalk?:PreviewPosition; rememberWalk?:(position:PreviewPosition)=>void; workflowGraph?: ArchitectureIR["componentDesign"]; componentFirst?: boolean; onView?: (view: ReferenceView, preview: boolean) => void; initialDiagram: Diagram; initialIR?: ArchitectureIR; initialTraceability?: TraceabilityBundle; initialIrVersion?: number; initialDocument?: string; initialDocumentVersion?: number; initialDocumentSource?: DocumentSource; readOnly?: boolean; persisted?: boolean; projectId?: string; projectOptions?: ProjectOption[]; recoveryScope?: RecoveryScope; initialRecovery?: RecoveryRecord; recoveredUnsynced?: boolean; startPreview?: boolean; referenceViews?: ReferenceViews; pendingReference?: ProjectReference };
 
 function ArchitectureEditorInner({ highLevelNodes, startFeatures, resumeWalk, rememberWalk, workflowGraph, onView, componentFirst, initialDiagram, initialIR, initialTraceability, initialIrVersion = 0, initialDocument = "", initialDocumentVersion = 0, initialDocumentSource = "legacy", readOnly: accessReadOnly = false, persisted = false, projectId, projectOptions = [], initialRecovery, recoveredUnsynced = false, startPreview = false, referenceViews, pendingReference }: EditorProps) {
   const router = useRouter();
@@ -2099,7 +2099,7 @@ function DesignViewer(props: EditorProps) {
 }
 
 export function ArchitectureEditor(props: EditorProps) {
-  if (props.initialDiagram.nodes.length || props.initialDiagram.primitives.length) {
+  if (!props.startedBlank && (props.initialDiagram.nodes.length || props.initialDiagram.primitives.length)) {
     const origin = props.initialIR?.provenance.templateId;
     if (isReferenceDesign(origin) || (origin === repositoryImportId && !props.initialIR?.componentDesign)) {
       return <ReactFlowProvider><ArchitectureEditorInner {...props} readOnly /></ReactFlowProvider>;

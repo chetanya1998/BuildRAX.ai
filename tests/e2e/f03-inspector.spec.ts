@@ -1,12 +1,10 @@
+import { openDrawing } from "./diagram-fixture";
 import { expect, test } from "@playwright/test";
 import { openCanvasMenu } from "./canvas-actions";
-import { generateAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
 
 test("inspector typing is one undoable edit and cancellation is a no-op", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "Desktop inspector authoring.");
-  await installGenerationJobFixture(page);
-  await page.goto("/start?template=multi-tenant-saas");
-  await generateAndOpen(page);
+  await openDrawing(page);
   const node = page.locator('[data-id="saas-service"]');
   await node.click();
   await page.getByRole("button", { name: "Edit node style" }).click();
@@ -35,9 +33,7 @@ test("inspector typing is one undoable edit and cancellation is a no-op", async 
 
 test("connector inspector commits one transaction on Enter", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "Desktop inspector authoring.");
-  await installGenerationJobFixture(page);
-  await page.goto("/start?template=multi-tenant-saas");
-  await generateAndOpen(page);
+  await openDrawing(page);
   const edge = page.locator(".react-flow__edge-interaction").first();
   await expect(edge).toBeAttached();
   const point = await edge.evaluate((element) => {

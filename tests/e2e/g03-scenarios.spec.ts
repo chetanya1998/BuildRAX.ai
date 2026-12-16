@@ -1,13 +1,11 @@
+import { openScenarioDrawing } from "./diagram-fixture";
 import { expect, test } from "@playwright/test";
 import { openCanvasMenu } from "./canvas-actions";
-import { generateAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
 
 for (const theme of ["light", "dark"] as const) test(`scenario save, read-only playback and recovery in ${theme}`, async ({ page, isMobile }, testInfo) => {
   await page.addInitScript((value) => localStorage.setItem("buildrax-theme", value), theme);
   await page.emulateMedia({ reducedMotion: theme === "dark" ? "reduce" : "no-preference" });
-  await installGenerationJobFixture(page);
-  await page.goto("/start?template=multi-tenant-saas");
-  await generateAndOpen(page);
+  await openScenarioDrawing(page);
   const calls: string[] = [];
   page.on("request", (request) => { if (/\/api\/v1\/(ai|generation-jobs)/.test(request.url())) calls.push(request.url()); });
   await (await openCanvasMenu(page, "View")).getByRole("button", { name: "Open scenarios", exact: true }).click();

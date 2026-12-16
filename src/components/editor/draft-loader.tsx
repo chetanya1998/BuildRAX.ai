@@ -109,5 +109,5 @@ export function DraftLoader({ draftId, migrate = false, startPreview = false, co
     {migrationFailed && <><button type="button" onClick={() => setMigrationAttempt((value) => value + 1)}>Retry saving</button><ButtonLink href={`/draft/${draftId}`}>Return to local draft</ButtonLink></>}
   </div>;
   if (draft === null) return <div className={styles.state}><strong>This local draft is not available.</strong><p>It may belong to another browser or have been cleared.</p><ButtonLink href="/start">Create a new architecture</ButtonLink></div>;
-  return <ArchitectureEditor componentFirst={componentFirst} initialDiagram={draft.diagram} initialIR={draft.architecture?.ir} initialTraceability={draft.architecture?.traceability} initialIrVersion={draft.architecture?.irVersion} initialDocument={draft.document} startPreview={startPreview} referenceViews={draft.referenceViews} pendingReference={pendingReference} />;
+  return <ArchitectureEditor startedBlank={draft.startedBlank} componentFirst={componentFirst} initialDiagram={draft.diagram} initialIR={draft.architecture?.ir} initialTraceability={draft.architecture?.traceability} initialIrVersion={draft.architecture?.irVersion} initialDocument={draft.document} startPreview={startPreview} referenceViews={draft.referenceViews} pendingReference={pendingReference} />;
 }

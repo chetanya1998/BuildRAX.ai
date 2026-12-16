@@ -251,7 +251,7 @@ export function FlowPreviewPanel({ highLevelNodes, featureMode, initialWalk, rem
           <strong>{matched ? featureLabel(matched.title) : feature?.[0] ?? (detail ? "Supporting connection" : step.to.name)}</strong>
           {matched && <span>Step {matchedIndex+1} of {matched.steps.length}</span>}
           {matched && <p>{featureNote(matched)}</p>}
-          {simpleStep && <div className={styles.plainStep}>{simpleStep}</div>}
+          {(matched || feature) && simpleStep && <div className={styles.plainStep}>{simpleStep}</div>}
 
           {matched && !authored && <button onClick={()=>{setAuthoredId(matched.id);seek(matchedIndex);}}>Follow this feature</button>}
           {matched && <div className={styles.featureRail} aria-label="Feature steps">{matched.steps.map((part,i)=>
@@ -293,7 +293,14 @@ export function FlowPreviewPanel({ highLevelNodes, featureMode, initialWalk, rem
       </section>}
 
       {step && <section className={styles.previewStep} aria-label="Current step">
+        {!matched && !feature && <>
+          <h3>{stepTitle(step)}</h3>
+          <p className={styles.previewNarration}>{introduction}</p>
+          {purpose && purpose!==movement?.input && <p>{purpose}</p>}
+          {movement && <dl><dt>What moves</dt><dd>{movement.input}</dd><dt>What comes out</dt><dd>{movement.output}</dd></dl>}
+        </>}
         {feature && <h3>{step.purpose ?? feature[0]}</h3>}
+        {step.sample && <p>{step.sample.output}</p>}
         <div className={styles.stepFocus} key={activeEdge ?? index}>
           <div><strong>Starts here · {step.arc?.from.name ?? step.to.name}</strong>
             <p>{step.arc ? "This part passes the work along." : "This part handles the work internally."}</p></div>
@@ -301,12 +308,12 @@ export function FlowPreviewPanel({ highLevelNodes, featureMode, initialWalk, rem
             {matched && <p>{alsoUsedBy.length ? "Also used by "+alsoUsedBy.map(w=>actionTitle(w.title)).join(", ")+".":"Only this feature uses it in the mapped paths."}</p>}
           </div>
         </div>
-        {next && <p className={styles.previewNarration}>Next, {next.to.name} takes over.</p>}
-        <details className={styles.previewDetails}><summary>How this step works</summary>
+        {nextHandoff && <p className={styles.previewNarration}>{nextHandoff}</p>}
+        {(matched || feature) && <details className={styles.previewDetails}><summary>How this step works</summary>
           <p>{introduction}</p>
           {purpose && purpose!==step.purpose && <p>{purpose}</p>}
           {movement && <p>{movement.input} {movement.output}</p>}
-        </details>
+        </details>}
         {step.revisit && <p>This connection leads to a part already shown.</p>}
         {(connector || step.to.description) && <details key={index} className={styles.previewDetails} onToggle={(event) => {
           if (event.currentTarget.open) setPlaying(false);

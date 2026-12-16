@@ -34,7 +34,7 @@ test("clones a pattern into the selected draft and keeps canvas chat separate", 
   await expect(chat.getByRole("textbox", { name: "AI architecture change" })).toBeEditable();
 });
 
-test("browses a pattern, follows its failure output and opens an editable guest canvas", async ({ page }) => {
+test("browses a pattern, follows its failure output and opens a read-only guest canvas", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "System design patterns" })).toBeVisible();
   await selectCacheAside(page);
@@ -48,15 +48,15 @@ test("browses a pattern, follows its failure output and opens an editable guest 
   await expect(page).toHaveURL(/\/draft\/[a-f0-9-]+\?preview=1$/, { timeout: 15_000 });
   await expect(page.getByLabel("Diagram title")).toHaveValue("Cache-Aside", { timeout: 15_000 });
   const preview = page.getByRole("complementary", { name: "Architecture flow preview" });
-  await preview.getByLabel("Pattern walkthrough").selectOption({ label: "Keep serving when the cache is down" });
-  await preview.getByRole("button", { name: "Next step" }).click();
+  await preview.getByLabel("Workflow", {exact:true}).selectOption({ label: "Keep serving when the cache is down" });
   await expect(preview.getByText("Cache unavailable", { exact: true })).toBeVisible();
+  await preview.getByRole("button", { name: "Next step" }).click();
+  await expect(preview.getByText("Product 42, Ceramic mug", { exact: true })).toBeVisible();
 });
 
 test("inserts a library pattern into an existing draft and includes its source in Handoff", async ({ page }) => {
-  await page.goto("/system-design/gateway-routing");
-  await page.getByRole("button", { name: "Open on canvas" }).click();
-  await page.getByRole("button", { name: "Close flow preview" }).click();
+  await page.goto("/");
+  await page.getByRole("button", { name: "Blank canvas" }).click();
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await page.getByRole("button", { name: "Add a design pattern" }).click();
   const insert = page.getByRole("complementary", { name: "Add a system design pattern" });
@@ -77,7 +77,7 @@ test("inserts a library pattern into an existing draft and includes its source i
   expect(Buffer.concat(chunks).toString()).toContain("https://www.enterpriseintegrationpatterns.com/patterns/messaging/IdempotentReceiver.html");
 });
 
-test("switches between editable design levels and preserves both drafts", async ({ page }) => {
+test("switches between read-only design levels and preserves both views", async ({ page }) => {
   await page.goto("/system-design/cache-aside");
   await expect(page.getByRole("heading", { name: "High-level design" })).toBeVisible();
   await page.getByRole("button", { name: "Open component canvas" }).click();
@@ -86,12 +86,13 @@ test("switches between editable design levels and preserves both drafts", async 
   const detailed = page.locator(".react-flow__node-semantic");
   await expect(detailed).toHaveCount(8);
   await expect(detailed.getByText("Keyspace and expiry", { exact: true })).toBeVisible();
-  await page.getByLabel("Diagram title").fill("Cache-Aside implementation");
+  const title=await page.getByLabel("Diagram title").inputValue();
+  await expect(page.getByLabel("Diagram title")).toHaveAttribute("readonly", "");
   await views.getByRole("button", { name: "High-level design" }).click();
   await expect(page.getByLabel("Diagram title")).toHaveValue("Cache-Aside");
   await expect(detailed).toHaveCount(4);
   await views.getByRole("button", { name: "Component design" }).click();
-  await expect(page.getByLabel("Diagram title")).toHaveValue("Cache-Aside implementation");
+  await expect(page.getByLabel("Diagram title")).toHaveValue(title);
   await page.getByRole("button", { name: "Play preview" }).click();
   const preview = page.getByRole("complementary", { name: "Architecture flow preview" });
   const internal = preview.getByRole("option", { name: /Fast copy → Keyspace and expiry/ }).first();

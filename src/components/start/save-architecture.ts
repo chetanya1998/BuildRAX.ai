@@ -36,6 +36,7 @@ export async function saveArchitecture({ diagram, authenticated, prompt, artifac
   const draftId = diagram.id;
   await saveDraft({
     id: draftId,
+    startedBlank: !artifact && !prompt && !diagram.nodes.length && !diagram.primitives.length,
     diagram,
     architecture: { ir, presentation, irVersion: 1, traceability, checksums: artifact?.checksums, generationReceipt },
     prompt,

@@ -22,7 +22,7 @@ async function seedLegacy(page: Page) {
       request.onsuccess = () => {
         const db = request.result;
         const transaction = db.transaction("drafts", "readwrite");
-        transaction.objectStore("drafts").put({ id: diagram.id, diagram, architecture, prompt: "Original generation intent", status: "ready", createdAt: diagram.createdAt, updatedAt: diagram.updatedAt });
+        transaction.objectStore("drafts").put({ id: diagram.id, diagram, startedBlank: true, architecture, prompt: "Original generation intent", status: "ready", createdAt: diagram.createdAt, updatedAt: diagram.updatedAt });
         transaction.oncomplete = () => { db.close(); resolve(); };
         transaction.onerror = () => reject(transaction.error);
       };

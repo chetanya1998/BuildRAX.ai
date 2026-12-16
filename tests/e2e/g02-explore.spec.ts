@@ -1,11 +1,11 @@
+import { openDrawing } from "./diagram-fixture";
 import { expect, test } from "@playwright/test";
 import { openCanvasMenu } from "./canvas-actions";
 
 for (const theme of ["light", "dark"]) test(`Explore is read-only and searchable in ${theme}`, async ({ page }, testInfo) => {
   await page.addInitScript((value) => localStorage.setItem("buildrax-theme", value), theme);
   await page.setViewportSize({ width: theme === "light" ? 1440 : 1024, height: 1000 });
-  await page.goto("/templates");
-  await page.getByRole("button", { name: "Use template" }).first().click();
+  await openDrawing(page);
   await expect(page.locator(".react-flow__node-semantic").first()).toBeVisible();
   const count = await page.locator(".react-flow__node-semantic").count();
   const calls: string[] = [];

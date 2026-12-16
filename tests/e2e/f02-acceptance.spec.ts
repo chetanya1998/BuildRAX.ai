@@ -1,15 +1,13 @@
+import { openDrawing } from "./diagram-fixture";
 import { expect, test } from "@playwright/test";
 import { openCanvasMenu } from "./canvas-actions";
-import { generateAndOpen, installGenerationJobFixture } from "./generation-job-fixture";
 
 for (const width of [1440, 1024]) for (const theme of ["light", "dark"]) {
   test(`F02 visible layout at ${width}px in ${theme}`, async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "chromium", "Desktop/tablet Chromium acceptance.");
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript((value) => localStorage.setItem("buildrax-theme", value), theme);
-    await installGenerationJobFixture(page);
-    await page.goto("/start?template=multi-tenant-saas");
-    await generateAndOpen(page);
+    await openDrawing(page);
     await expect(page.locator(".react-flow__node-semantic")).toHaveCount(15);
     const namedLayout = (await openCanvasMenu(page, "Tools")).getByRole("button", { name: "Auto layout", exact: true });
     expect.soft(await namedLayout.count(), "auto layout needs an accessible name at this width").toBe(1);
