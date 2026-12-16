@@ -58,6 +58,7 @@ Changing `SHARE_TOKEN_PEPPER` breaks every existing share link.
 | --- | --- | --- |
 | `OPENAI_API_KEY` | unset | Enables model generation for signed-in users when `AI_PROVIDER_ENABLED=true`. Otherwise the deterministic generator is used. |
 | `OPENROUTER_API_KEY` | unset | Enables the free OpenRouter choices in the landing prompt. |
+| `GROQ_API_KEY` | unset | Optional Auto fallback for OpenRouter. Use a free-plan Groq project. Set in Production with Functions scope and redeploy. The worker uses GPT-OSS 120B for design and 20B for safety checks. Explicit model selections never switch. |
 | `ANTHROPIC_API_KEY` | unset | Enables the Claude choice in the landing prompt. |
 | `TYPESAFE_API_KEY` | unset | Enables Jev’s model selection in Auto. Local routing works with this unset. |
 | `AI_AUTO_ALLOW_CLAUDE` | `false` | Set `true` to let Auto select Claude when configured. |

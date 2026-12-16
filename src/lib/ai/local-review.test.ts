@@ -43,7 +43,8 @@ it.skipIf(!dir && !live).each(samples)("verifies both views of the %s result", a
   const data = live ? await generate(briefs[index]) : JSON.parse(readFileSync(dir+"/rax-dynamic-"+index+".json","utf8"));
   const {ir} = generationResultSchema.shape.artifact.parse(data.artifact);
   const meta = gatewayMetadataSchema.parse(data.meta);
-  expect(meta.provider).toBe("openrouter");
+  expect(["openrouter","groq"]).toContain(meta.provider);
+  if (meta.provider === "groq") expect(meta.model).toBe("openai/gpt-oss-120b");
   expect(meta.successfulCalls).toBeGreaterThan(0);
   expect(ir.requirements.functional).toEqual(functionalRequirementsFromDescription(briefs[index]));
   expect(ir.componentDesign).toBeDefined();
