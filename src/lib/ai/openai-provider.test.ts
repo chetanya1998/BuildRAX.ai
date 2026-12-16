@@ -69,7 +69,7 @@ describe("OpenRouter architecture provider", () => {
     vi.stubGlobal("fetch", api);
     const result = await generateArchitecture({prompt}, {provider:new ResponsesArchitectureProvider(config)});
     const payload = JSON.parse(api.mock.calls[1][1]?.body as string);
-    expect(JSON.parse(payload.input[1].content)).toEqual({request:{prompt}});
+    expect(JSON.parse(payload.input[1].content)).toEqual({request:{prompt:prompt.replace(/\n{2,}/g,"\n")}});
     expect(result.ir.components.map(c=>c.name)).toEqual(architectureProposal().systems.map(s=>s.name));
     expect(result.ir.componentDesign?.flows.map(f=>[f.source,f.target])).toEqual(architectureProposal().links.map(l=>[l.from,l.to]));
   });
@@ -177,4 +177,39 @@ it("uses Groq's independent endpoint, validates both sides and resolves unique p
     expect(body.provider).toBeUndefined();
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer test-groq");
   }
+});
+
+it("packs a 12k brief only for inference and retains scoped constraints and the raw safety input", async () => {
+  const rule = "Never export customer data outside the European Union. Require explicit user consent for each transfer and retain logs for 90 days.";
+  const tail = "In production require p99 below 80 ms.";
+  const prompt = Array.from({length:83},(_,i)=>"Feature "+i+":\n"+rule).join("\n").padEnd(12000-tail.length,"\n")+tail;
+  const api = vi.fn<typeof fetch>().mockResolvedValueOnce(safe())
+    .mockResolvedValueOnce(modelResponse(architectureProposal())).mockResolvedValueOnce(safe());
+  vi.stubGlobal("fetch",api);
+  const result = await generateArchitecture({prompt,scale:"large"}, {provider:new ResponsesArchitectureProvider(config)});
+  expect(api).toHaveBeenCalledTimes(3);
+  expect(JSON.parse(api.mock.calls[0][1]?.body as string).messages[0].content).toBe(JSON.stringify({prompt,scale:"large"}));
+  const packed = JSON.parse(api.mock.calls[1][1]?.body as string).input[1].content;
+  expect(packed.length).toBeLessThan(3000);
+  const {request,substituteEachMarkerVerbatim} = JSON.parse(packed);
+  expect(request.scale).toBe("large");
+  expect(request.prompt.replaceAll("[repeat:1]",substituteEachMarkerVerbatim["[repeat:1]"])).toBe(prompt.replace(/\n+/g,"\n"));
+  expect(JSON.stringify(result.ir)).not.toContain("[repeat:");
+});
+
+it("patches only a broken workflow transition after deduplication without resending the brief", async () => {
+  const proposal = architectureProposal();
+  proposal.links.unshift(proposal.links[0]);
+  proposal.workflows.push({...proposal.workflows[0],name:"Retry",steps:[{to:"p0",type:"http-rest",payload:"Retry"}]});
+  const api=vi.fn<typeof fetch>().mockResolvedValueOnce(safe()).mockResolvedValueOnce(modelResponse(proposal))
+    .mockResolvedValueOnce(safe()).mockResolvedValueOnce(modelResponse({links:[],replacements:[{id:"link-6",steps:[
+      {to:"p1",type:"http-rest",payload:"Retry"},{to:"p0",type:"http-rest",payload:"Result"},
+    ]}]})).mockResolvedValueOnce(safe());
+  vi.stubGlobal("fetch",api);
+  const result=await generateArchitecture(request,{provider:new ResponsesArchitectureProvider(config)});
+  const repair=JSON.parse(api.mock.calls[3][1]?.body as string).input[1].content;
+  expect(repair).not.toContain(request.prompt);
+  expect(JSON.parse(repair).broken).toMatchObject([{id:"link-6",source:"p0",target:"p0"}]);
+  expect(result.ir.componentDesign?.workflows?.map(w=>w.path)).toEqual([["p0","p1"],["p0","p1","p0"]]);
+  expect(result.validation.valid).toBe(true);
 });

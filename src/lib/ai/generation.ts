@@ -13,7 +13,7 @@ import type { TraceabilityBundle } from "@/lib/intelligence/schema";
 import type { ContextPack } from "@/lib/intelligence/context";
 import type { AIUsage } from "./provider";
 
-export const ARCHITECTURE_PROMPT_VERSION = "architecture-v4";
+export const ARCHITECTURE_PROMPT_VERSION = "architecture-v5";
 
 export const AI_COMPONENT_CATALOG = nodeCatalog.map(({ semanticType, category }) => ({ semanticType, category }));
 

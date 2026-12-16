@@ -10,7 +10,7 @@ import { getTemplate } from "@/lib/domain/templates";
 import type { GenerationRequest } from "@/lib/domain/schema";
 import { useGuestCredits } from "@/components/ui/guest-credits";
 import { useHydrated } from "@/lib/ui/use-hydrated";
-import { claudeModel, freeGenerationModels, generationModelLabel, generationModelSchema, type GenerationModel, type GenerationModelAvailability } from "@/lib/ai/model-catalog";
+import { groqModel, claudeModel, freeGenerationModels, generationModelLabel, generationModelSchema, type GenerationModel, type GenerationModelAvailability } from "@/lib/ai/model-catalog";
 import { rememberGenerationSession } from "./generation-session";
 import { saveArchitecture } from "./save-architecture";
 import styles from "./start.module.css";
@@ -55,12 +55,13 @@ export function StartExperience({ initialTemplate, authenticated = false, models
   const [error, setError] = useState("");
   const hydrated = useHydrated();
   const selected = getTemplate(initialTemplate ?? "");
-  const localGuest = !authenticated && models.localGuest && models.openrouter;
-  const guestFree = !authenticated && !!models.guestFree && models.openrouter;
+  const hasFree = models.openrouter || !!models.groq;
+  const localGuest = !authenticated && models.localGuest && hasFree;
+  const guestFree = !authenticated && !!models.guestFree && hasFree;
   const credits = useGuestCredits(guestFree);
   const canChoose = authenticated || localGuest || guestFree;
-  const canUseAuto = canChoose && (models.openrouter || models.paidAuto);
-  const availableSelection = input.model === "auto" || input.model === "basic" || (input.model === "claude" ? authenticated && models.claude : models.openrouter);
+  const canUseAuto = canChoose && (hasFree || models.paidAuto);
+  const availableSelection = input.model === "auto" || input.model === "basic" || (input.model === "claude" ? authenticated && models.claude : input.model === "groq" ? models.groq : models.openrouter);
   const model = canChoose && availableSelection && input.model !== "auto"
     ? input.model : canUseAuto ? "auto" : "basic";
   function editInput<Key extends keyof ComposerInput>(key: Key, value: ComposerInput[Key]) {
@@ -149,6 +150,9 @@ export function StartExperience({ initialTemplate, authenticated = false, models
                 <optgroup label={authenticated && !models.openrouter ? "OpenRouter · Setup required" : "OpenRouter · Free models"} disabled={!canChoose || !models.openrouter}>
                   {freeGenerationModels.map(({ id, label }) => <option value={id} key={id}>{label} · Free</option>)}
                 </optgroup>
+                {models.groq && <optgroup label="Groq" disabled={!canChoose}>
+                  <option value={groqModel.id}>{groqModel.label} · Free</option>
+                </optgroup>}
                 <optgroup label={authenticated && !models.claude ? "Anthropic · Setup required" : "Anthropic · Paid model"} disabled={!authenticated || !models.claude}>
                   <option value={claudeModel.id}>Claude · Paid</option>
                 </optgroup>

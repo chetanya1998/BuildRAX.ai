@@ -1,5 +1,5 @@
 import "server-only";
-import { claudeModel, freeGenerationModels, type GenerationModel } from "./model-catalog";
+import { groqModel, claudeModel, freeGenerationModels, type GenerationModel } from "./model-catalog";
 
 export type AIProviderConfig = {
   id: "openai" | "openrouter" | "anthropic" | "groq";
@@ -9,6 +9,11 @@ export type AIProviderConfig = {
 };
 
 export function selectedAIProvider(choice: Exclude<GenerationModel, "auto" | "basic">): AIProviderConfig | undefined {
+  if (choice === groqModel.id) {
+    const apiKey = process.env.GROQ_API_KEY?.trim();
+    if (apiKey) return { id: "groq", apiKey, model: groqModel.model, freeFormat: "json_schema" };
+    return;
+  }
   if (choice === "claude") {
     const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
     if (apiKey) return { id: "anthropic", apiKey, model: process.env.ANTHROPIC_MODEL?.trim() || claudeModel.model };

@@ -55,6 +55,18 @@ describe("generation release policy", () => {
     expect(localFreeCandidates("auto")).toEqual([]);
   });
 
+  it("keeps direct Groq independent of OpenRouter and includes it once in Auto", () => {
+    vi.stubEnv("GROQ_API_KEY","fixture-groq");
+    vi.stubEnv("OPENROUTER_API_KEY","fixture-router");
+    expect(localFreeCandidates("auto").map(r=>r.choice)).toEqual(["nemotron","groq","free-pool"]);
+    const direct = localFreeCandidates("groq");
+    expect(direct).toMatchObject([{choice:"groq",config:{id:"groq",model:"openai/gpt-oss-120b"}}]);
+    vi.stubEnv("OPENROUTER_API_KEY","");
+    expect(localFreeCandidates("auto")).toEqual(direct);
+    vi.stubEnv("GROQ_API_KEY","");
+    expect(localFreeCandidates("groq")).toEqual([]);
+  });
+
   it("offers Claude independently and keeps Auto free until paid routing is enabled", () => {
     vi.stubEnv("OPENROUTER_API_KEY", "fixture-router");
     vi.stubEnv("ANTHROPIC_API_KEY", "fixture-claude");

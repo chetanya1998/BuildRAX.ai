@@ -94,19 +94,19 @@ describe("new architecture journey", () => {
     expect(generate).toBeEnabled();
   });
 
-  it("uses free local AI without creating an account project", async () => {
+  it.each(["gemma-fast","groq"])("uses %s locally without creating an account project", async (choice) => {
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ expiresAt: Date.now()+60000 }))
       .mockResolvedValueOnce(Response.json(generatedResult));
-    const landing = render(<StartExperience models={{localGuest:true,openrouter:true,claude:true,paidAuto:true}} />);
+    const landing = render(<StartExperience models={{localGuest:true,groq:true,openrouter:true,claude:true,paidAuto:true}} />);
     const picker = screen.getByRole("combobox", { name: "Generation model" });
     expect(picker).toHaveValue("auto");
     expect(screen.getByRole("option", {name:/Claude/}).parentElement).toBeDisabled();
-    fireEvent.change(picker, { target: { value:"gemma-fast" } });
+    fireEvent.change(picker, { target: { value:choice } });
     fireEvent.change(screen.getByLabelText("Architecture prompt"), { target: { value: generationRequest.prompt } });
     fireEvent.click(screen.getByRole("button", {name:"Generate architecture"}));
     openGenerationRoute(landing.unmount);
     await waitFor(()=>expect(saveDraft).toHaveBeenCalledOnce());
-    expect(fetch).toHaveBeenLastCalledWith("/api/v1/local-generation", expect.objectContaining({body:expect.stringContaining("gemma-fast")}));
+    expect(fetch).toHaveBeenLastCalledWith("/api/v1/local-generation", expect.objectContaining({body:expect.stringContaining(choice)}));
     expect(replace).toHaveBeenCalledWith(`/draft/${generatedDiagram.id}`);
   });
 

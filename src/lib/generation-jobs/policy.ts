@@ -15,12 +15,9 @@ export function liveGenerationConfig() {
   return configuredAIProvider();
 }
 
-// Only Auto can route to this independent fallback. The account must be on Groq's free plan.
-export function groqFallback(): AIProviderConfig | undefined {
-  const apiKey = process.env.GROQ_API_KEY?.trim();
-  if (apiKey && liveGenerationEnabled()) return {
-    id: "groq", apiKey, model: "openai/gpt-oss-120b", freeFormat: "json_schema",
-  };
+// Use a free-plan key for both explicit selection and Auto fallback.
+export function groqFallback() {
+  return liveGenerationEnabled() ? selectedAIProvider("groq") : undefined;
 }
 
 export function generationModelAvailability(): GenerationModelAvailability {
@@ -30,7 +27,7 @@ export function generationModelAvailability(): GenerationModelAvailability {
 
 export function hostedGuestEnabled() {
   return process.env.NODE_ENV === "production" && process.env.GUEST_FREE_AI !== "false" &&
-    generationModelAvailability().openrouter;
+    (Boolean(selectedAIProvider("nemotron")) || Boolean(groqFallback())) && liveGenerationEnabled();
 }
 
 export function generationCandidates(choice?: GenerationModel): { choice: string; config: AIProviderConfig }[] {
@@ -39,6 +36,7 @@ export function generationCandidates(choice?: GenerationModel): { choice: string
     const config = liveGenerationConfig();
     return config ? [{ choice: "default", config }] : [];
   }
+  if (choice === "auto" && !selectedAIProvider("nemotron") && groqFallback()) return generationCandidates("groq");
   const choices = choice === "auto"
     ? [...freeGenerationModels.map(({ id }) => id), ...(generationModelAvailability().paidAuto ? ["claude" as const] : [])]
     : [choice];
@@ -52,9 +50,9 @@ export function generationCandidates(choice?: GenerationModel): { choice: string
 // the account's daily cap, so the local route stops on daily exhaustion.
 export function localFreeCandidates(choice: GenerationModel) {
   const candidates = generationCandidates(choice).filter(({config}) =>
-    config.id === "openrouter" && config.model.endsWith(":free"));
+    config.id === "groq" || (config.id === "openrouter" && config.model.endsWith(":free")));
   const first = candidates[0];
-  if (!first || choice !== "auto") return candidates;
+  if (!first || first.config.id === "groq" || choice !== "auto") return candidates;
   const fallback = (choice: string, model: "openrouter/free" | `${string}:free`) => ({
     choice,
     config: { ...first.config, model, freeFormat: "json_schema" as const },
