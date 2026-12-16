@@ -1,3 +1,4 @@
+import { repositoryReview } from "./review";
 import { repositoryArchitecture } from "./features";
 import { validateConnection } from "@/lib/domain/compatibility";
 import { createConnector, createDiagram, createNode } from "@/lib/domain/factory";
@@ -73,7 +74,8 @@ function matchesRoute(route: string, request: string) {
 
 export function analyzeRepository(source: RepositorySource) {
   const title = nameText(source.name, 100) || "Imported repository";
-  const files = source.files;
+  const files = source.files.filter(file => !/\.md$/i.test(file.path));
+  if (!files.length) throw new Error("No supported source files were readable.");
   const shared = new Set<string>();
   for (const {path,text} of files) {
     if (!/^(?:docker-)?compose(?:\.[\w-]+)?\.ya?ml$/i.test(path)) continue;
@@ -245,5 +247,5 @@ export function analyzeRepository(source: RepositorySource) {
     "## Components and evidence", "", ...observations, "## Relationships", "", ...(relationshipNotes.length ? relationshipNotes : ["No cross-component relationships were established in the files read."]),
   ].join("\n");
   const ir = repositoryArchitecture(diagram,summary,found,[...flows.values()],routeNames);
-  return { ir, diagram, document, summary, scanned: files.length, paths: source.entries.length, partial };
+  return { review:repositoryReview(source, files), ir, diagram, document, summary, scanned: files.length, paths: source.entries.length, partial };
 }

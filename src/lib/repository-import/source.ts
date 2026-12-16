@@ -92,6 +92,9 @@ export function resolveRepositoryImport(from: string, request: string, hasFile: 
 // Follow references from the initial sample before filling the rest of the budget.
 export async function readRepositorySample(entries: RepositoryEntry[], readFile: (path: string) => Promise<string>, signal: AbortSignal) {
   const ordered = selectRepositorySources(entries).map(({ path }) => path);
+  const readme = entries.filter(({path,size}) => repositoryPathAllowed(path) && /(?:^|\/)readme\.md$/i.test(path)
+    && (size === undefined || size <= maxRepositoryFileBytes)).sort((a,b)=>a.path.split("/").length-b.path.split("/").length)[0];
+  if (readme && ordered.length) ordered.unshift(readme.path);
   const candidates = new Set(ordered);
   const visited = new Set<string>();
   let referenced: string[] = [];
@@ -108,7 +111,7 @@ export async function readRepositorySample(entries: RepositoryEntry[], readFile:
     const results = await Promise.allSettled(batch.map(async (path) => ({ path, text: await readFile(path) })));
     const read = results.flatMap((result) => result.status === "fulfilled" && !result.value.text.includes("\0") ? [result.value] : []);
     files.push(...read);
-    const links = read.flatMap(({ path, text }) => repositoryImports(text).slice(0, 30).flatMap((ref) => {
+    const links = read.filter(file => file.path !== readme?.path).flatMap(({ path, text }) => repositoryImports(text).slice(0, 30).flatMap((ref) => {
       const target = resolveRepositoryImport(path, ref, candidates.has.bind(candidates));
       return target && !visited.has(target) ? [target] : [];
     }));

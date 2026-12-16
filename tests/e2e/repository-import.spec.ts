@@ -13,8 +13,13 @@ test("imports a repository, shows its source findings and previews a read-only m
   await page.route("**/api/v1/usage", (route) => route.fulfill({ status: 401, json: {} }));
   await page.goto("/");
   await page.getByRole("link", { name: "Reverse engineer a repository" }).click();
-  await page.getByRole("textbox", { name: "Repository URL" }).fill(location.url);
-  await page.getByRole("button", { name: "Import architecture" }).click();
+  await page.getByRole("textbox", { name: "Repository URL" }).evaluate((input,address)=>{
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain",address);
+    input.dispatchEvent(new ClipboardEvent("paste",{clipboardData,bubbles:true,cancelable:true}));
+  },location.url);
+  await expect(page.getByRole("region",{name:"Repository overview"})).toBeVisible();
+  await page.getByRole("button",{name:"Generate architecture"}).click();
   await expect(page.getByLabel("Diagram title")).toHaveValue("fixture/orders", { timeout: 15_000 });
   const repository = page.getByRole("group", { name: "Repository architecture" });
   await repository.getByRole("button", { name: "Source findings" }).click();

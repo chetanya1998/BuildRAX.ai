@@ -46,6 +46,7 @@ export function validateAIGatewayConfiguration(environment = process.env.NODE_EN
 }
 
 type ExecutionOptions = {
+  background?: boolean;
   requestId?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -65,7 +66,7 @@ async function executeTask<Input, Output>(options: ExecutionOptions & {
   validateAIGatewayConfiguration();
   const input = options.inputSchema.parse(options.input);
   const requestId = z.string().uuid().parse(options.requestId ?? crypto.randomUUID());
-  const ceiling = process.env.NODE_ENV === "development" ? 90_000 : 60_000;
+  const ceiling = options.background ? 100_000 : process.env.NODE_ENV === "development" ? 90_000 : 60_000;
   const timeoutMs = Math.max(1_000, Math.min(options.timeoutMs ?? 25_000, ceiling));
   const controller = new AbortController();
   const onAbort = () => controller.abort(options.signal?.reason);

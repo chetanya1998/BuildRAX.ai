@@ -46,8 +46,8 @@ describe("generation release policy", () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "fixture-claude");
     vi.stubEnv("AI_AUTO_ALLOW_CLAUDE", "true");
     const routes = localFreeCandidates("auto");
-    expect(routes.map(r => r.choice)).toEqual(["nemotron", "free-pool", "glm"]);
-    expect(routes[2].config).toMatchObject({id:"openrouter", model:"z-ai/glm-5.3:free", freeFormat:"json_schema"});
+    expect(routes.map(r => r.choice)).toEqual(["nemotron", "free-pool", "gemma-fast"]);
+    expect(routes[2].config).toMatchObject({id:"openrouter", model:"google/gemma-4-26b-a4b-it:free", freeFormat:"json_object"});
     expect(routes[1].config).toMatchObject({id:"openrouter", model:"openrouter/free", freeFormat:"json_schema"});
     expect(localFreeCandidates("gemma-fast")).toEqual(generationCandidates("gemma-fast"));
     expect(localFreeCandidates("claude")).toEqual([]);

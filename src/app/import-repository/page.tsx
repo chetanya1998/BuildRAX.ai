@@ -1,3 +1,4 @@
+import styles from "@/components/landing/home.module.css";
 import type { Metadata } from "next";
 import { LandingHeader } from "@/components/landing/landing-header";
 import { RepositoryImporter } from "@/components/repository-import/repository-importer";
@@ -8,9 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function ImportRepositoryPage() {
-  return <>
+  return <div className={styles.home}>
     <a className="skip-link" href="#main">Skip to content</a>
     <LandingHeader />
     <RepositoryImporter />
-  </>;
+  </div>;
 }

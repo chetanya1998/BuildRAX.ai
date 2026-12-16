@@ -51,7 +51,7 @@ export function localFreeCandidates(choice: GenerationModel) {
     choice,
     config: { ...first.config, model, freeFormat: "json_schema" as const },
   });
-  return [first, fallback("free-pool", "openrouter/free"), fallback("glm", "z-ai/glm-5.3:free")];
+  return [first, fallback("free-pool", "openrouter/free"), ...candidates.filter(candidate => candidate.choice === "gemma-fast")];
 }
 
 export function generationModeFor(identity: RequestIdentity, requested: GenerationMode, templateId?: string, choice?: GenerationModel) {

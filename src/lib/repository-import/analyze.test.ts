@@ -42,3 +42,19 @@ describe("repository architecture import", () => {
     ]).map(({ path }) => path)).toEqual(["src/main.py"]);
   });
 });
+
+it("separates README claims and its folder outline from sampled source evidence", async () => {
+  const {readRepositorySample}=await import("./source");
+  const entries=[
+    {path:"README.md",text:"# Orders\nTrack customer orders across stores.\n## Files\n```\n├── src\n│   └── app.ts\n```\n\nimport redis from 'redis'"},
+    {path:"src/app.ts",text:'app.get("/orders",handler)'},
+    {path:".env",text:"excluded"},
+  ];
+  const {files}=await readRepositorySample(entries,async path=>entries.find(e=>e.path===path)!.text,new AbortController().signal);
+  const result=analyzeRepository({name:"shop/orders",entries,files});
+  expect(result.review.readme?.headings.map(h=>h.title)).toEqual(["Orders","Files"]);
+  expect(result.review.readme?.tree).toContain("└── app.ts");
+  expect(result.review.readme?.intro).toContain("Track customer orders");
+  expect(result.review.files.map(f=>f.path)).toEqual(["src/app.ts"]);
+  expect(result.diagram.nodes.some(n=>n.name==="Redis")).toBe(false);
+});

@@ -116,6 +116,6 @@ export async function loadPublicRepository(location: RepositoryLocation, request
   const snapshot = await providers[location.host](location, signal);
   const entries = snapshot.entries.filter(({ path }) => repositoryPathAllowed(path)).slice(0, maxRepositoryPaths);
   const { files, partial } = await readRepositorySample(entries, async (path) => (await read(snapshot.raw(path), maxRepositoryFileBytes, signal, "text/plain")).text, signal);
-  if (!files.length) throw new HttpError(422, "No supported source files could be read. Choose a different folder or import the source locally.");
+  if (!files.some(file => !/\.md$/i.test(file.path))) throw new HttpError(422, "No supported source files could be read. Choose a different folder or import the source locally.");
   return { name: location.name, location, revision: snapshot.revision, entries, files, partial: snapshot.partial || snapshot.entries.length > maxRepositoryPaths || partial };
 }

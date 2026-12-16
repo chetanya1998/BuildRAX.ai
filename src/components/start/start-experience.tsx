@@ -125,7 +125,7 @@ export function StartExperience({ initialTemplate, authenticated = false, models
         <Button onClick={() => void openStarter(true)} disabled={!hydrated || busy}>Open template canvas <ArrowRight size={15} /></Button>
       </div>}
       <div className={styles.entryPaths}>
-        <button type="button" onClick={()=>document.getElementById("architecture-prompt")?.focus()}><Sparkles size={16}/> Design from a prompt</button>
+        Already have code?
         <Link href="/import-repository" aria-label="Reverse engineer a repository"><GitBranch size={17}/> Reverse engineer a repository <ArrowRight size={15}/></Link>
       </div>
       <div className={styles.composer}>

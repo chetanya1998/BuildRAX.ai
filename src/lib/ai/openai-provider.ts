@@ -141,7 +141,7 @@ export class ResponsesArchitectureProvider implements ArchitectureAIProvider {
       const response = await this.client.chat.completions.create({
         ...this.routing, ...{ reasoning }, model: this.model, max_tokens: maxTokens,
         messages: [{ role: "system", content: system }, { role: "user", content: input }], response_format: responseFormat,
-      }, { signal, timeout: process.env.NODE_ENV === "development" ? 75_000 : 50_000 });
+      }, { signal, timeout: 75_000 });
       const choice = response.choices?.[0];
       if (choice?.finish_reason === "content_filter" || choice?.message.refusal) throw new AIContentBlockedError();
       if (choice?.finish_reason !== "stop") throw new AIOutputError();

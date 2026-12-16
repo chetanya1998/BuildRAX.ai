@@ -12,7 +12,7 @@ import { admitGuest } from "@/lib/server/guest-credits";
 
 export async function freeGeneration(request: Request, environment: "local" | "hosted" | "background") {
   const hosted = environment !== "local";
-  const deadline = Date.now() + (environment==="background" ? 175_000 : 54_000);
+  const deadline = Date.now() + (environment==="background" ? 210_000 : 54_000);
   try {
     const parsed = createGenerationJobSchema.safeParse(await readJson(request, 76_000));
     if (!parsed.success) return inputValidationError(parsed.error);
@@ -31,7 +31,7 @@ export async function freeGeneration(request: Request, environment: "local" | "h
       if (hosted && deadline - Date.now() < 4000) throw new HttpError(504, "Free AI took too long. Try a shorter prompt or a basic draft.");
       try {
         const { data, meta } = await runArchitectureSynthesis(input, {
-          requestId, signal: request.signal, timeoutMs: hosted ? deadline - Date.now() : 90_000,
+          requestId, background: environment === "background", signal: request.signal, timeoutMs: hosted ? deadline - Date.now() : 90_000,
           provider: new ResponsesArchitectureProvider(config),
           admitLiveProvider: async () => {
             if (hosted) {
@@ -57,7 +57,7 @@ export async function freeGeneration(request: Request, environment: "local" | "h
           }
         }
         if (code === "content_blocked" || code === "provider_cancelled" || config === candidates.at(-1)?.config)
-          throw new HttpError(code === "content_blocked" ? 422 : 502, publicFailureMessage(code));
+          throw new HttpError(code === "content_blocked" ? 422 : 502, code === "provider_failure" ? "The free AI service could not complete this design. Your balance is unchanged." : publicFailureMessage(code));
       }
     }
     throw new HttpError(503, "Free models are unavailable.");

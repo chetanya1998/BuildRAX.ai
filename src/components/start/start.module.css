@@ -45,10 +45,6 @@
 }
 .guestHint { margin: 10px 0 0; font-size: 13px; color: var(--text-secondary); }
 .guestHint a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
-.entryPaths {display:flex;align-items:stretch;justify-content:center;margin:0 auto 16px;gap:6px;width:fit-content;max-width:100%;padding:4px;border-radius:15px;background:var(--surface);border:1px solid var(--border)}
-.entryPaths :is(a,button) {display:flex;align-items:center;justify-content:center;gap:8px;text-align:center;cursor:pointer;border:0;border-radius:11px;padding:12px 16px;font:inherit;font-size:14px;font-weight:650;color:var(--text);text-decoration:none;background:transparent}
-.entryPaths button {background:var(--surface-subtle)}
-.entryPaths a {background:var(--accent-soft)}
-.entryPaths svg {flex:none}
-.entryPaths a:hover,.entryPaths button:hover {background:var(--accent);color:#142318}
-@media(max-width:540px){.entryPaths :is(a,button){padding:9px 7px;font-size:12px;gap:5px}.entryPaths a svg:last-child{display:none}}
+.entryPaths { display:flex; align-items:center; flex-wrap:wrap; gap:5px 12px; margin:0 0 16px; color:var(--text-secondary); font-size:14px; }
+.entryPaths a { display:inline-flex; align-items:center; gap:7px; color:var(--diagram-ink); font-weight:700; padding-block:6px; }
+.entryPaths a:hover { text-decoration:underline; text-underline-offset:4px; }
