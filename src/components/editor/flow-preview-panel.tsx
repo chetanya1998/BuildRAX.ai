@@ -315,7 +315,7 @@ export function FlowPreviewPanel({ highLevelNodes, featureMode, initialWalk, rem
           {movement && <p>{movement.input} {movement.output}</p>}
         </details>}
         {step.revisit && <p>This connection leads to a part already shown.</p>}
-        {(connector || step.to.description) && <details key={index} className={styles.previewDetails} onToggle={(event) => {
+        {(connector || step.to.description) && <details key={"technical-"+index} className={styles.previewDetails} onToggle={(event) => {
           if (event.currentTarget.open) setPlaying(false);
         }}>
           <summary>Technical details</summary>
