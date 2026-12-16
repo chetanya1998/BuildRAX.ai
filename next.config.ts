@@ -33,6 +33,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // NETLIFY is supplied during the build, not guaranteed in serverless functions.
+  env: { BUILD_RAX_NETLIFY: process.env.NETLIFY === "true" ? "true" : "false" },
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   poweredByHeader: false,
   reactStrictMode: true,

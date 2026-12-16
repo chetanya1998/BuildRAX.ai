@@ -37,7 +37,8 @@ function sign(value: string) {
 }
 
 export function netlifyClientKey(request: Request) {
-  const address = process.env.NETLIFY === "true" ? request.headers.get("x-nf-client-connection-ip")?.trim() : undefined;
+  const netlify = process.env.BUILD_RAX_NETLIFY === "true" || process.env.NETLIFY === "true";
+  const address = netlify ? request.headers.get("x-nf-client-connection-ip")?.trim() : undefined;
   return address && isIP(address) ? sign(`guest-client:${address}`) : null;
 }
 

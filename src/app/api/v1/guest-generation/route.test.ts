@@ -19,7 +19,8 @@ function submit(model="auto",cookie=issueGuestIdentity().token,address="192.0.2.
 beforeEach(()=>{
   vi.stubEnv("NODE_ENV","production");
   vi.stubEnv("AI_PROVIDER_ENABLED","true");
-  vi.stubEnv("NETLIFY","true");
+  vi.stubEnv("NETLIFY",undefined);
+  vi.stubEnv("BUILD_RAX_NETLIFY","true");
   vi.stubEnv("OPENROUTER_API_KEY","fixture");
   vi.stubEnv("RATE_LIMIT_HMAC_SECRET","x".repeat(40));
   vi.stubEnv("AI_AUTO_ALLOW_CLAUDE","true");

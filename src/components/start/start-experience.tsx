@@ -71,6 +71,7 @@ export function StartExperience({ initialTemplate, authenticated = false, models
   }
 
   function generate() {
+    if (busy || (model !== "basic" && credits?.remaining === 0)) return;
     if (prompt.trim().length < 12 && !selected) {
       setError("Describe the system in at least 12 characters or choose a template.");
       return;
